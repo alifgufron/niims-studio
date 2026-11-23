@@ -8,6 +8,7 @@ import {
 } from "react-router"
 
 import type { Route } from "./+types/root"
+import { TooltipProvider } from "~/components/ui/tooltip"
 import "./app.css"
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -18,6 +19,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <Meta />
         <Links />
+        <script src="/niimbot/niimbot.js" />
+        <script src="/niimbot/label-memory.js" />
+        <script src="/niimbot/label-size.js" />
       </head>
       <body>
         {children}
@@ -29,7 +33,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  return <Outlet />
+  return (
+    <TooltipProvider>
+      <Outlet />
+    </TooltipProvider>
+  )
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

@@ -1,16 +1,1499 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  AlertTriangle,
+  Barcode,
+  Battery,
+  Bluetooth,
+  BluetoothOff,
+  Bold,
+  CheckCircle2,
+  CircleHelp,
+  Clock,
+  Copy,
+  Italic,
+  Printer,
+  QrCode,
+  Radio,
+  RefreshCw,
+  RotateCw,
+  Save,
+  Terminal,
+  Trash2,
+  Type,
+  Underline,
+} from "lucide-react"
+
+import {
+  renderLabelToCanvas,
+  type CableMode,
+  type ContentMode,
+  type FontFamilyKey,
+  type TextAlignMode,
+} from "~/lib/label-renderer"
+
+import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card"
+import { Input } from "~/components/ui/input"
+import { Label } from "~/components/ui/label"
+import { Separator } from "~/components/ui/separator"
+import { Textarea } from "~/components/ui/textarea"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "~/components/ui/tooltip"
+
+interface PrinterModel {
+  label: string
+  id: number
+  dpi: number
+  protocol: string
+  task: string
+  density: number
+  label_type: number
+  speed: number
+  name_prefixes: string[]
+}
+
+interface LabelSize {
+  label: string
+  code?: string
+  rfid_barcodes?: string[]
+  w_mm: number
+  h_mm: number
+  w_px: number
+  h_px: number
+  margin?: number
+  offset_y_px?: number
+  label_type?: number
+  shape?: "round2" | "cable"
+  dpi: number
+}
+
+interface Registry {
+  models: Record<string, PrinterModel>
+  sizes: Record<string, LabelSize>
+  default_model: string
+  default_size: string
+}
+
+interface RfidTag {
+  tagPresent?: boolean
+  uuid?: string
+  barCode?: string
+  serialNumber?: string
+  printLimit?: number
+  allPaper?: number
+  usedPaper?: number
+  consumablesType?: number
+  capacity?: number
+}
+
+interface PrinterReadinessState {
+  ready: boolean
+  reasons: string[]
+  batteryText?: string
+}
+
+interface SavedRollRecord {
+  size: string
+  name?: string
+  w_mm?: number
+  h_mm?: number
+  label_type?: number
+  offset_y_px?: number
+  rotation?: 0 | 90 | 180 | 270
+}
+
+function labelTypeName(v?: number) {
+  return LABEL_TYPES.find((t) => t.value === v)?.label ?? `Type ${v ?? "?"}`
+}
+
+function formatNowTimestamp() {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+interface NiimbotApi {
+  VERSION?: string
+  DEBUG?: boolean
+  isSupported: () => boolean
+  identify: (model?: PrinterModel) => Promise<{
+    modelId?: number
+    protocolVersion?: number
+    deviceName?: string
+    label?: string
+    task?: string
+    dpi?: number
+  }>
+  disconnect: () => Promise<void>
+  getStatus: (opts?: { rfidTimeoutMs?: number }) => Promise<{
+    decoded?: { rfid?: RfidTag }
+    [key: string]: unknown
+  }>
+  readiness: (st: Record<string, unknown>) => {
+    ready: boolean
+    reasons: string[]
+  }
+  battery: (
+    st: Record<string, unknown>
+  ) => { percent?: number; text?: string } | null
+  printImage: (
+    url: string,
+    opts: {
+      model: PrinterModel
+      size: LabelSize
+      copies?: number
+      onProgress?: (p: {
+        phase?: string
+        page?: number
+        total?: number
+        pct?: number
+      }) => void
+    }
+  ) => Promise<void>
+}
+
+interface LabelMemoryStore {
+  all: () => Record<string, SavedRollRecord>
+  recall: (barCode: string) => SavedRollRecord | null
+  remember: (barCode: string, rec: SavedRollRecord) => boolean
+  forget: (barCode: string) => boolean
+}
+
+declare global {
+  interface Window {
+    Niimbot?: NiimbotApi
+    NiimbotLabelMemory?: {
+      create: (opts: { key: string }) => LabelMemoryStore
+    }
+  }
+}
+
+const LABEL_TYPES: { value: number; label: string }[] = [
+  { value: 1, label: "1 — With Gaps (Default)" },
+  { value: 5, label: "5 — Transparent (TT)" },
+  { value: 2, label: "2 — Black Mark" },
+  { value: 3, label: "3 — Continuous" },
+  { value: 4, label: "4 — Perforated" },
+  { value: 6, label: "6 — PVC Tag" },
+]
+
+function InfoTip({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        type="button"
+        aria-label={text}
+        className="inline-flex cursor-help items-center text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <CircleHelp className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+export function meta() {
+  return [
+    { title: "Niimbot Web Bluetooth Studio" },
+    {
+      name: "description",
+      content: "Print Niimbot labels directly from your browser via Web Bluetooth",
+    },
+  ]
+}
 
 export default function Home() {
+  const [registry, setRegistry] = useState<Registry | null>(null)
+  const [modelKey, setModelKey] = useState("d110m")
+  const [sizeKey, setSizeKey] = useState("T12x40_d110m")
+  const [labelText, setLabelText] = useState("NIIMBOT\nWeb Bluetooth v2")
+  const [cableMode, setCableMode] = useState<CableMode>("mirror")
+  const [sideBText, setSideBText] = useState("SIDE B\nPORT 01")
+  const [density, setDensity] = useState(3)
+  const [copies, setCopies] = useState(1)
+  const [labelType, setLabelType] = useState(1)
+  const [offsetY, setOffsetY] = useState(0)
+  const [rotation, setRotation] = useState<0 | 90 | 180 | 270>(90)
+  const [printBorder, setPrintBorder] = useState(false)
+
+  const [contentMode, setContentMode] = useState<ContentMode>("text")
+  const [codeValue, setCodeValue] = useState("")
+  const [includeTime, setIncludeTime] = useState(false)
+  const [timeText, setTimeText] = useState("")
+  const [bold, setBold] = useState(true)
+  const [italic, setItalic] = useState(false)
+  const [underline, setUnderline] = useState(false)
+  const [textAlign, setTextAlign] = useState<TextAlignMode>("center")
+  const [fontSize, setFontSize] = useState<number | "auto">("auto")
+  const [lineSpacing, setLineSpacing] = useState(1.2)
+  const [fontFamily, setFontFamily] = useState<FontFamilyKey>("sans")
+
+  const [bleSupported, setBleSupported] = useState<boolean | null>(null)
+  const [connectedInfo, setConnectedInfo] = useState<string | null>(null)
+  const [printerState, setPrinterState] =
+    useState<PrinterReadinessState | null>(null)
+  const [statusText, setStatusText] = useState(
+    "Ready. Select a printer and connect."
+  )
+  const [busy, setBusy] = useState(false)
+  const [debugMode, setDebugMode] = useState(false)
+  const [logs, setLogs] = useState<string[]>([])
+
+  const [rfidTag, setRfidTag] = useState<RfidTag | null>(null)
+  const [rollName, setRollName] = useState("")
+  const [savedRolls, setSavedRolls] = useState<Record<string, SavedRollRecord>>(
+    {}
+  )
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const memoryRef = useRef<LabelMemoryStore | null>(null)
+  const lastRfidBarcodeRef = useRef<string | null>(null)
+  const lastReadyKeyRef = useRef<string | null>(null)
+  const pollingRef = useRef(false)
+
+  const appendLog = useCallback((line: string) => {
+    const ts = new Date().toLocaleTimeString()
+    setLogs((prev) => [...prev.slice(-199), `[${ts}] ${line}`])
+  }, [])
+
+  const refreshSavedRolls = useCallback(() => {
+    if (memoryRef.current) {
+      setSavedRolls(memoryRef.current.all())
+    }
+  }, [])
+
+  useEffect(() => {
+    const hasBle =
+      typeof navigator !== "undefined" &&
+      Boolean((navigator as Navigator & { bluetooth?: unknown }).bluetooth)
+    setBleSupported(hasBle)
+    if (window.NiimbotLabelMemory) {
+      memoryRef.current = window.NiimbotLabelMemory.create({
+        key: "niimbot-v2:rolls",
+      })
+      refreshSavedRolls()
+    }
+    fetch("/registry.json")
+      .then((r) => r.json())
+      .then((data: Registry) => {
+        setRegistry(data)
+        if (data.models.d110m) {
+          setModelKey("d110m")
+          setSizeKey("T12x40_d110m")
+        } else {
+          if (data.default_model) setModelKey(data.default_model)
+          if (data.default_size) setSizeKey(data.default_size)
+        }
+      })
+      .catch((err) => {
+        setStatusText(`Failed to load registry.json: ${String(err)}`)
+      })
+  }, [refreshSavedRolls])
+
+  useEffect(() => {
+    if (window.Niimbot) {
+      window.Niimbot.DEBUG = debugMode
+    }
+  }, [debugMode])
+
+  useEffect(() => {
+    const origLog = console.log
+    const origWarn = console.warn
+    const origErr = console.error
+
+    console.log = (...args: unknown[]) => {
+      origLog(...args)
+      const msg = args
+        .map((a) => (typeof a === "string" ? a : JSON.stringify(a)))
+        .join(" ")
+      if (msg.includes("[niimbot]")) appendLog(msg)
+    }
+    console.warn = (...args: unknown[]) => {
+      origWarn(...args)
+      appendLog(`WARN: ${args.map(String).join(" ")}`)
+    }
+    console.error = (...args: unknown[]) => {
+      origErr(...args)
+      appendLog(`ERR: ${args.map(String).join(" ")}`)
+    }
+
+    return () => {
+      console.log = origLog
+      console.warn = origWarn
+      console.error = origErr
+    }
+  }, [appendLog])
+
+  const selectedModel = registry?.models[modelKey]
+  const selectedSize = registry?.sizes[sizeKey]
+  const isCableSplit = selectedSize?.shape === "cable" && selectedSize.h_mm >= 50
+  const isRoundSplit = selectedSize?.shape === "round2"
+  const isDualZone = isCableSplit || isRoundSplit
+
+  function handleSizeChange(nextKey: string) {
+    setSizeKey(nextKey)
+    const sz = registry?.sizes[nextKey]
+    if (sz) {
+      if (sz.label_type != null) setLabelType(sz.label_type)
+      setOffsetY(sz.offset_y_px ?? 0)
+    }
+  }
+
+  useEffect(() => {
+    if (!includeTime) {
+      setTimeText("")
+      return
+    }
+    setTimeText(formatNowTimestamp())
+    const id = window.setInterval(() => {
+      setTimeText(formatNowTimestamp())
+    }, 15000)
+    return () => window.clearInterval(id)
+  }, [includeTime])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !selectedSize) return
+
+    let cancelled = false
+    void renderLabelToCanvas(canvas, {
+      w_px: selectedSize.w_px,
+      h_px: selectedSize.h_px,
+      h_mm: selectedSize.h_mm,
+      text: labelText,
+      sideBText,
+      cableMode,
+      isCableSplit,
+      isRoundSplit,
+      rotation,
+      printBorder,
+      bold,
+      italic,
+      underline,
+      textAlign,
+      fontSize,
+      lineSpacing,
+      fontFamily,
+      contentMode,
+      codeValue,
+      timeStampText: includeTime ? timeText || formatNowTimestamp() : undefined,
+    }).catch(() => {
+      if (!cancelled) {
+        // Ignore transient render errors during fast typing
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    selectedSize,
+    labelText,
+    sideBText,
+    cableMode,
+    rotation,
+    isCableSplit,
+    isRoundSplit,
+    printBorder,
+    bold,
+    italic,
+    underline,
+    textAlign,
+    fontSize,
+    lineSpacing,
+    fontFamily,
+    contentMode,
+    codeValue,
+    includeTime,
+    timeText,
+  ])
+
+  const applyStatusSnapshot = useCallback(
+    (st: { decoded?: { rfid?: RfidTag };[key: string]: unknown }) => {
+      if (!window.Niimbot) return null
+      const ready = window.Niimbot.readiness(st)
+      const bat = window.Niimbot.battery(st)
+      const batteryText = bat
+        ? (bat.text ?? (bat.percent != null ? `${bat.percent}%` : undefined))
+        : undefined
+      const state: PrinterReadinessState = {
+        ready: ready.ready,
+        reasons: ready.reasons ?? [],
+        batteryText,
+      }
+      setPrinterState(state)
+      return state
+    },
+    []
+  )
+
+  const readRfidAndStatus = useCallback(async () => {
+    if (!window.Niimbot) return { rfid: null, state: null }
+    let rfid: RfidTag | null = null
+    let lastStatus: { decoded?: { rfid?: RfidTag };[key: string]: unknown } | null =
+      null
+
+    for (let attempt = 1; attempt <= 2 && !rfid; attempt++) {
+      const st = await window.Niimbot.getStatus({ rfidTimeoutMs: 1500 })
+      lastStatus = st
+      const r = st?.decoded?.rfid
+      if (r && r.tagPresent && r.barCode) {
+        rfid = r
+        break
+      }
+      if (attempt === 1) {
+        await new Promise((res) => setTimeout(res, 350))
+      }
+    }
+
+    const state = lastStatus ? applyStatusSnapshot(lastStatus) : null
+    if (state) {
+      lastReadyKeyRef.current = `${state.ready}:${state.reasons.join(",")}`
+    }
+    setRfidTag(rfid)
+    lastRfidBarcodeRef.current = rfid?.barCode ?? null
+
+    if (!rfid?.barCode) {
+      appendLog("RFID: no tag detected (check roll & lid).")
+      return { rfid: null, state }
+    }
+
+    const totalCap = rfid.capacity ?? rfid.printLimit ?? rfid.allPaper
+    appendLog(
+      `RFID detected: barcode=${rfid.barCode} serial=${rfid.serialNumber ?? "?"} type=${rfid.consumablesType ?? "?"} used=${rfid.usedPaper ?? "?"}/${totalCap ?? "?"}`
+    )
+
+    if (
+      rfid.consumablesType != null &&
+      LABEL_TYPES.some((t) => t.value === rfid.consumablesType)
+    ) {
+      setLabelType(rfid.consumablesType)
+    }
+
+    const known = memoryRef.current?.recall(rfid.barCode)
+    if (known) {
+      if (known.size && registry?.sizes[known.size]) {
+        setSizeKey(known.size)
+      }
+      if (known.label_type != null) setLabelType(known.label_type)
+      if (known.offset_y_px != null) setOffsetY(known.offset_y_px)
+      if (known.rotation != null) setRotation(known.rotation)
+      if (known.name) setRollName(known.name)
+      appendLog(
+        `RFID matched saved roll: ${known.name || known.size} (${rfid.barCode})`
+      )
+      setStatusText(
+        `RFID auto-matched: ${known.name || known.size} (barcode ${rfid.barCode})`
+      )
+    } else if (registry) {
+      const regMatch = Object.entries(registry.sizes).find(([, s]) =>
+        s.rfid_barcodes?.includes(rfid.barCode!)
+      )
+      if (regMatch) {
+        const [matchedKey, matchedSize] = regMatch
+        setSizeKey(matchedKey)
+        if (matchedSize.label_type != null) setLabelType(matchedSize.label_type)
+        setOffsetY(matchedSize.offset_y_px ?? 0)
+        setRollName(matchedSize.code || matchedSize.label)
+        appendLog(
+          `RFID matched built-in preset: ${matchedSize.label} (${rfid.barCode})`
+        )
+        setStatusText(
+          `RFID auto-detected: ${matchedSize.label} (barcode ${rfid.barCode})`
+        )
+      } else {
+        setRollName(selectedSize?.code || selectedSize?.label || "")
+        setStatusText(
+          `New RFID detected (${rfid.barCode}). Choose matching Label Size and click Save.`
+        )
+      }
+    }
+
+    return { rfid, state }
+  }, [appendLog, applyStatusSnapshot, registry, selectedSize])
+
+  useEffect(() => {
+    if (!connectedInfo || busy) return
+
+    let cancelled = false
+    const timer = window.setInterval(async () => {
+      if (cancelled || pollingRef.current || !window.Niimbot) return
+      pollingRef.current = true
+      try {
+        const st = await window.Niimbot.getStatus({ rfidTimeoutMs: 500 })
+        if (cancelled) return
+        const state = applyStatusSnapshot(st)
+        if (state) {
+          const nextKey = `${state.ready}:${state.reasons.join(",")}`
+          if (lastReadyKeyRef.current !== nextKey) {
+            lastReadyKeyRef.current = nextKey
+            if (state.ready) {
+              appendLog("Printer status: Ready (lid closed, paper detected).")
+            } else {
+              appendLog(
+                `WARN: Printer Not Ready (${state.reasons.join(", ") || "unknown"}).`
+              )
+            }
+          }
+        }
+
+        const r = st?.decoded?.rfid
+        if (r && r.tagPresent && r.barCode) {
+          setRfidTag(r)
+          if (lastRfidBarcodeRef.current !== r.barCode) {
+            lastRfidBarcodeRef.current = r.barCode
+            const known = memoryRef.current?.recall(r.barCode)
+            if (known) {
+              if (known.size && registry?.sizes[known.size]) {
+                setSizeKey(known.size)
+              }
+              if (known.label_type != null) setLabelType(known.label_type)
+              if (known.offset_y_px != null) setOffsetY(known.offset_y_px)
+              if (known.rotation != null) setRotation(known.rotation)
+              if (known.name) setRollName(known.name)
+              appendLog(
+                `RFID auto-switched roll: ${known.name || known.size} (${r.barCode})`
+              )
+            } else if (registry) {
+              const regMatch = Object.entries(registry.sizes).find(([, s]) =>
+                s.rfid_barcodes?.includes(r.barCode!)
+              )
+              if (regMatch) {
+                const [matchedKey, matchedSize] = regMatch
+                setSizeKey(matchedKey)
+                if (matchedSize.label_type != null) {
+                  setLabelType(matchedSize.label_type)
+                }
+                setOffsetY(matchedSize.offset_y_px ?? 0)
+                setRollName(matchedSize.code || matchedSize.label)
+                appendLog(
+                  `RFID auto-switched preset: ${matchedSize.label} (${r.barCode})`
+                )
+              } else {
+                appendLog(`RFID new roll detected: barcode=${r.barCode}`)
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignore transient BLE poll timeouts while idle
+      } finally {
+        pollingRef.current = false
+      }
+    }, 3000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [connectedInfo, busy, appendLog, applyStatusSnapshot, registry])
+
+  async function handleConnect() {
+    if (!window.Niimbot || !selectedModel) return
+    setBusy(true)
+    setStatusText("Connecting to printer via Web Bluetooth...")
+    try {
+      const info = await window.Niimbot.identify(selectedModel)
+      const label = info?.label || selectedModel.label
+      setConnectedInfo(`${label} (ID: ${info?.modelId ?? selectedModel.id})`)
+      appendLog(`Connected: ${JSON.stringify(info)}`)
+
+      if (info?.modelId != null && registry) {
+        const matchedEntry = Object.entries(registry.models).find(
+          ([, m]) => m.id === info.modelId
+        )
+        if (matchedEntry) setModelKey(matchedEntry[0])
+      }
+
+      setStatusText(`Connected to ${label}. Reading status & RFID...`)
+      await readRfidAndStatus()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatusText(`Connection failed: ${msg}`)
+      appendLog(`Connect error: ${msg}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDisconnect() {
+    if (!window.Niimbot) return
+    setBusy(true)
+    try {
+      await window.Niimbot.disconnect()
+      setConnectedInfo(null)
+      setPrinterState(null)
+      setRfidTag(null)
+      setStatusText("Disconnected.")
+      appendLog("Disconnected.")
+    } catch (err) {
+      setStatusText(`Disconnect error: ${String(err)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleReadStatus() {
+    if (!window.Niimbot) return
+    setBusy(true)
+    try {
+      const st = await window.Niimbot.getStatus({ rfidTimeoutMs: 1500 })
+      const state = applyStatusSnapshot(st)
+      if (st?.decoded?.rfid?.barCode) {
+        setRfidTag(st.decoded.rfid)
+      }
+      setStatusText(
+        `Status: ${state?.ready ? "Ready" : `NOT READY (${state?.reasons.join(", ")})`} | Battery: ${state?.batteryText ?? "unknown"}`
+      )
+      appendLog(
+        `Status: ${JSON.stringify({
+          ready: state,
+          rfid: st?.decoded?.rfid,
+        })}`
+      )
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatusText(`Read status failed: ${msg}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleReadRfid() {
+    if (!window.Niimbot) return
+    setBusy(true)
+    setStatusText("Reading RFID tag & printer status...")
+    try {
+      await readRfidAndStatus()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatusText(`RFID read failed: ${msg}`)
+      appendLog(`RFID error: ${msg}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleSaveRoll() {
+    if (!rfidTag?.barCode || !memoryRef.current || !selectedSize) return
+    const rec: SavedRollRecord = {
+      size: sizeKey,
+      name: rollName.trim() || selectedSize.label,
+      w_mm: selectedSize.w_mm,
+      h_mm: selectedSize.h_mm,
+      label_type: labelType,
+      offset_y_px: offsetY,
+      rotation,
+    }
+    memoryRef.current.remember(rfidTag.barCode, rec)
+    refreshSavedRolls()
+    appendLog(`Saved RFID ${rfidTag.barCode} -> ${rec.name} (${sizeKey})`)
+    setStatusText(`Saved RFID ${rfidTag.barCode} → ${rec.name}`)
+  }
+
+  function handleForgetRoll(barCode: string) {
+    if (!memoryRef.current) return
+    memoryRef.current.forget(barCode)
+    refreshSavedRolls()
+    appendLog(`Removed saved RFID ${barCode}`)
+  }
+
+  async function handleCopyRollsJson() {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(savedRolls, null, 2))
+      setStatusText("Copied saved RFID rolls JSON to clipboard.")
+    } catch {
+      setStatusText("Could not copy to clipboard.")
+    }
+  }
+
+  async function handlePrint() {
+    if (
+      !window.Niimbot ||
+      !selectedModel ||
+      !selectedSize ||
+      !canvasRef.current
+    ) {
+      return
+    }
+    setBusy(true)
+    try {
+      if (connectedInfo) {
+        setStatusText("Checking printer readiness before printing...")
+        const st = await window.Niimbot.getStatus({ rfidTimeoutMs: 1200 })
+        const state = applyStatusSnapshot(st)
+        if (state && !state.ready) {
+          const reasonMsg = state.reasons.join(", ") || "printer not ready"
+          setStatusText(`Print blocked — Printer NOT READY: ${reasonMsg}`)
+          appendLog(`WARN: Print blocked (${reasonMsg})`)
+          return
+        }
+      }
+
+      setStatusText("Starting print job...")
+      const dataUrl = canvasRef.current.toDataURL("image/png")
+      await window.Niimbot.printImage(dataUrl, {
+        model: { ...selectedModel, density, label_type: labelType },
+        size: { ...selectedSize, offset_y_px: offsetY },
+        copies,
+        onProgress: (p) => {
+          setStatusText(
+            `Printing${p.phase ? ` (${p.phase})` : ""}: page ${p.page ?? 1}/${p.total ?? copies} ${p.pct != null ? `${p.pct}%` : ""}`
+          )
+        },
+      })
+      setStatusText(`Printed ${copies} label(s) successfully.`)
+      appendLog(`Print complete (${copies} copies).`)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatusText(`Print error: ${msg}`)
+      appendLog(`Print error: ${msg}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const savedRollEntries = Object.entries(savedRolls)
+  const isBlockedByPrinter = Boolean(connectedInfo && printerState && !printerState.ready)
+  const rfidTotalCap =
+    rfidTag?.capacity ?? rfidTag?.printLimit ?? rfidTag?.allPaper
+
   return (
-    <div className="flex min-h-svh p-6">
-      <div className="flex max-w-md min-w-0 flex-col gap-4 text-sm leading-loose">
-        <div>
-          <h1 className="font-medium">Project ready!</h1>
-          <p>You may now add components and start building.</p>
-          <p>We&apos;ve already added the button component for you.</p>
-          <Button className="mt-2">Button</Button>
+    <main className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Printer className="size-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight">
+                Niimbot Web Bluetooth Studio
+              </h1>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {printerState?.batteryText && (
+              <Badge variant="outline" className="gap-1">
+                <Battery className="size-3.5" />
+                {printerState.batteryText}
+              </Badge>
+            )}
+            {bleSupported === false ? (
+              <Badge variant="destructive">Web Bluetooth Unsupported</Badge>
+            ) : (
+              <Badge variant={connectedInfo ? "default" : "secondary"}>
+                {connectedInfo ? connectedInfo : "Not Connected"}
+              </Badge>
+            )}
+          </div>
+        </header>
+
+        {connectedInfo && printerState && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${printerState.ready
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300"
+              }`}
+          >
+            <div className="flex items-center gap-2.5 font-medium">
+              {printerState.ready ? (
+                <CheckCircle2 className="size-5 shrink-0" />
+              ) : (
+                <AlertTriangle className="size-5 shrink-0" />
+              )}
+              <span>
+                {printerState.ready
+                  ? "Printer Ready — Lid closed and paper detected."
+                  : `Printer Not Ready — Printing blocked (${printerState.reasons.join(", ")}). Close the lid, check the paper roll, and click Refresh Status.`}
+              </span>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleReadStatus}
+              disabled={busy}
+            >
+              <RefreshCw className="mr-1.5 size-3.5" />
+              Refresh Status
+            </Button>
+          </div>
+        )}
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <div className="flex flex-col gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Printer &amp; Label Setup</CardTitle>
+                <CardDescription>
+                  Choose your printer model, label size, and print settings.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="model-select">Printer Model</Label>
+                  <select
+                    id="model-select"
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
+                    value={modelKey}
+                    onChange={(e) => setModelKey(e.target.value)}
+                    disabled={busy || !registry}
+                  >
+                    {registry &&
+                      Object.entries(registry.models).map(([key, m]) => (
+                        <option key={key} value={key}>
+                          {m.label} ({m.dpi} dpi)
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="grid gap-2">
+                  <Label htmlFor="size-select">Label Size</Label>
+                  <select
+                    id="size-select"
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
+                    value={sizeKey}
+                    onChange={(e) => handleSizeChange(e.target.value)}
+                    disabled={busy || !registry}
+                  >
+                    {registry &&
+                      Object.entries(registry.sizes).map(([key, s]) => (
+                        <option key={key} value={key}>
+                          {s.label} — {s.w_px}×{s.h_px} px ({s.dpi} dpi)
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="grid gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Label htmlFor="label-type-select">Label Type</Label>
+                      <InfoTip text="Paper sensor mode: use 1 (With Gaps) for standard white labels, or 5 (Transparent) for clear TT rolls." />
+                    </div>
+                    <select
+                      id="label-type-select"
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
+                      value={labelType}
+                      onChange={(e) => setLabelType(Number(e.target.value))}
+                      disabled={busy}
+                    >
+                      {LABEL_TYPES.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Label htmlFor="offset-input">Offset Y (px)</Label>
+                      <InfoTip text="Vertical alignment calibration (~8 px = 1 mm at 203 dpi). Negative shifts print up, positive shifts down." />
+                    </div>
+                    <Input
+                      id="offset-input"
+                      type="number"
+                      min={-30}
+                      max={30}
+                      value={offsetY}
+                      onChange={(e) => setOffsetY(Number(e.target.value) || 0)}
+                      disabled={busy}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="grid gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Label htmlFor="density-input">Density (1-5)</Label>
+                      <InfoTip text="Thermal printhead darkness (1 = lightest, 3 = balanced default, 5 = darkest). Higher values improve contrast on transparent rolls." />
+                    </div>
+                    <Input
+                      id="density-input"
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={density}
+                      onChange={(e) => setDensity(Number(e.target.value) || 3)}
+                      disabled={busy}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Label htmlFor="copies-input">Copies</Label>
+                      <InfoTip text="Number of identical labels to print in a single print job." />
+                    </div>
+                    <Input
+                      id="copies-input"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={copies}
+                      onChange={(e) =>
+                        setCopies(Math.max(1, Number(e.target.value) || 1))
+                      }
+                      disabled={busy}
+                    />
+                  </div>
+                </div>
+
+                {isDualZone && (
+                  <div className="grid gap-2 rounded-md border bg-muted/40 p-3">
+                    <div className="flex items-center gap-1.5">
+                      <Label>
+                        {isRoundSplit
+                          ? "Dual Round Mode (Circle A + Circle B)"
+                          : "Cable Flag Mode (37mm Side A + 37mm Side B)"}
+                      </Label>
+                      <InfoTip
+                        text={
+                          isRoundSplit
+                            ? "Prints inside each circular sticker only. Mirror flips Circle B 180°."
+                            : "Each side prints inside an 11×35 mm safe area. Mirror flips Side B 180° so both sides read upright when folded around a cable."
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          ["mirror", "Mirror (180°)"],
+                          ["same", "Same"],
+                          ["different", "Different Side B"],
+                        ] as [CableMode, string][]
+                      ).map(([mode, lbl]) => (
+                        <Button
+                          key={mode}
+                          type="button"
+                          size="sm"
+                          variant={cableMode === mode ? "default" : "outline"}
+                          onClick={() => setCableMode(mode)}
+                        >
+                          {lbl}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-medium">Content Mode</Label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={includeTime ? "default" : "outline"}
+                      className="h-7 px-2 text-xs"
+                      onClick={() => setIncludeTime((v) => !v)}
+                    >
+                      <Clock className="mr-1 size-3" />
+                      Time: {includeTime ? "ON" : "OFF"}
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ["text", "Text", Type],
+                        ["qr-text", "QR + Text", QrCode],
+                        ["barcode-text", "Barcode + Text", Barcode],
+                        ["qr", "QR Only", QrCode],
+                        ["barcode", "Barcode Only", Barcode],
+                      ] as const
+                    ).map(([mode, lbl, Icon]) => (
+                      <Button
+                        key={mode}
+                        type="button"
+                        size="sm"
+                        variant={contentMode === mode ? "default" : "outline"}
+                        className="h-7 px-2.5 text-xs"
+                        onClick={() => setContentMode(mode)}
+                      >
+                        <Icon className="mr-1 size-3" />
+                        {lbl}
+                      </Button>
+                    ))}
+                  </div>
+                  {contentMode !== "text" && (
+                    <div className="grid gap-1 pt-1">
+                      <Label htmlFor="code-value" className="text-xs">
+                        QR / Barcode Value (blank = first line of text)
+                      </Label>
+                      <Input
+                        id="code-value"
+                        value={codeValue}
+                        onChange={(e) => setCodeValue(e.target.value)}
+                        placeholder="e.g. https://example.com or PORT-01"
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {contentMode !== "qr" && contentMode !== "barcode" && (
+                  <div className="grid gap-2.5 rounded-md border bg-muted/30 p-3">
+                    <Label className="text-xs font-medium">Text Style</Label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={bold ? "default" : "outline"}
+                        className="h-7 w-7 p-0"
+                        onClick={() => setBold((v) => !v)}
+                        title="Bold"
+                      >
+                        <Bold className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={italic ? "default" : "outline"}
+                        className="h-7 w-7 p-0"
+                        onClick={() => setItalic((v) => !v)}
+                        title="Italic"
+                      >
+                        <Italic className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={underline ? "default" : "outline"}
+                        className="h-7 w-7 p-0"
+                        onClick={() => setUnderline((v) => !v)}
+                        title="Underline"
+                      >
+                        <Underline className="size-3.5" />
+                      </Button>
+                      <Separator orientation="vertical" className="mx-1 h-5" />
+                      {(
+                        [
+                          ["left", AlignLeft],
+                          ["center", AlignCenter],
+                          ["right", AlignRight],
+                        ] as const
+                      ).map(([al, Icon]) => (
+                        <Button
+                          key={al}
+                          type="button"
+                          size="sm"
+                          variant={textAlign === al ? "default" : "outline"}
+                          className="h-7 w-7 p-0"
+                          onClick={() => setTextAlign(al)}
+                          title={`Align ${al}`}
+                        >
+                          <Icon className="size-3.5" />
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="grid gap-1">
+                        <Label htmlFor="font-family" className="text-[11px]">
+                          Font
+                        </Label>
+                        <select
+                          id="font-family"
+                          className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                          value={fontFamily}
+                          onChange={(e) =>
+                            setFontFamily(e.target.value as FontFamilyKey)
+                          }
+                        >
+                          <option value="sans">Sans</option>
+                          <option value="mono">Mono</option>
+                          <option value="serif">Serif</option>
+                        </select>
+                      </div>
+                      <div className="grid gap-1">
+                        <Label htmlFor="font-size" className="text-[11px]">
+                          Font Size
+                        </Label>
+                        <select
+                          id="font-size"
+                          className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                          value={String(fontSize)}
+                          onChange={(e) =>
+                            setFontSize(
+                              e.target.value === "auto"
+                                ? "auto"
+                                : Number(e.target.value)
+                            )
+                          }
+                        >
+                          <option value="auto">Auto</option>
+                          {[10, 12, 14, 16, 18, 20, 24, 28, 32, 36].map((s) => (
+                            <option key={s} value={s}>
+                              {s} px
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="grid gap-1">
+                        <Label htmlFor="line-spacing" className="text-[11px]">
+                          Spacing
+                        </Label>
+                        <select
+                          id="line-spacing"
+                          className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                          value={String(lineSpacing)}
+                          onChange={(e) => setLineSpacing(Number(e.target.value))}
+                        >
+                          {[1.0, 1.1, 1.2, 1.35, 1.5, 1.8].map((sp) => (
+                            <option key={sp} value={sp}>
+                              {sp}×
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid gap-2">
+                  <Label htmlFor="label-text">
+                    {isRoundSplit
+                      ? "Circle A Text"
+                      : isCableSplit
+                        ? "Side A Text (37mm)"
+                        : "Label Text"}
+                  </Label>
+                  <Textarea
+                    id="label-text"
+                    rows={3}
+                    value={labelText}
+                    onChange={(e) => setLabelText(e.target.value)}
+                    placeholder="Enter label text..."
+                  />
+                </div>
+
+                {isDualZone && cableMode === "different" && (
+                  <div className="grid gap-2">
+                    <Label htmlFor="side-b-text">
+                      {isRoundSplit ? "Circle B Text" : "Side B Text (37mm)"}
+                    </Label>
+                    <Textarea
+                      id="side-b-text"
+                      rows={3}
+                      value={sideBText}
+                      onChange={(e) => setSideBText(e.target.value)}
+                      placeholder="Enter Side B text..."
+                    />
+                  </div>
+                )}
+
+                <Separator />
+
+                <div className="flex flex-wrap gap-2">
+                  {!connectedInfo ? (
+                    <Button
+                      onClick={handleConnect}
+                      disabled={busy || bleSupported === false}
+                    >
+                      <Bluetooth className="mr-2 size-4" />
+                      Connect &amp; Identify
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      onClick={handleDisconnect}
+                      disabled={busy}
+                    >
+                      <BluetoothOff className="mr-2 size-4" />
+                      Disconnect
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    onClick={handleReadStatus}
+                    disabled={busy || !connectedInfo}
+                  >
+                    <RefreshCw className="mr-2 size-4" />
+                    Read Status
+                  </Button>
+                  <Button
+                    onClick={handlePrint}
+                    disabled={busy || bleSupported === false || isBlockedByPrinter}
+                    title={
+                      isBlockedByPrinter
+                        ? "Printer not ready — close lid and check paper"
+                        : undefined
+                    }
+                  >
+                    <Printer className="mr-2 size-4" />
+                    Print Label
+                  </Button>
+                </div>
+
+                <p className="rounded-md bg-muted px-3 py-2 font-mono text-xs text-muted-foreground">
+                  {statusText}
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Radio className="size-4 text-primary" />
+                    RFID Roll Auto-Detect
+                    <InfoTip text="Niimbot RFID tags store a product barcode, not dimensions. Save each roll once to auto-select its preset whenever you swap rolls." />
+                  </CardTitle>
+                  <CardDescription>
+                    Scan each roll once to auto-select its size &amp; type later.
+                  </CardDescription>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleReadRfid}
+                  disabled={busy || !connectedInfo}
+                >
+                  Read RFID
+                </Button>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {rfidTag?.barCode ? (
+                  <div className="rounded-md border bg-muted/40 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono font-semibold">
+                        Barcode: {rfidTag.barCode}
+                      </span>
+                      <Badge variant="secondary">
+                        {labelTypeName(rfidTag.consumablesType)}
+                      </Badge>
+                    </div>
+                    <div className="mt-1 text-muted-foreground">
+                      Serial: {rfidTag.serialNumber ?? "?"} · Used:{" "}
+                      {rfidTag.usedPaper ?? "?"} / {rfidTotalCap ?? "?"}
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      <Input
+                        value={rollName}
+                        onChange={(e) => setRollName(e.target.value)}
+                        placeholder="Roll label name (e.g. T12*40 White)"
+                        className="h-8 text-xs"
+                      />
+                      <Button size="sm" onClick={handleSaveRoll}>
+                        <Save className="mr-1.5 size-3.5" />
+                        Save
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Connect printer and click <strong>Read RFID</strong> to
+                    detect the fitted roll.
+                  </p>
+                )}
+
+                {savedRollEntries.length > 0 && (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Saved Rolls ({savedRollEntries.length})
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={handleCopyRollsJson}
+                      >
+                        <Copy className="mr-1 size-3" />
+                        Copy JSON
+                      </Button>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      {savedRollEntries.map(([bc, rec]) => (
+                        <div
+                          key={bc}
+                          className="flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono font-medium">{bc}</span>
+                            <span className="mx-1.5 text-muted-foreground">
+                              →
+                            </span>
+                            <span>{rec.name || rec.size}</span>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                            onClick={() => handleForgetRoll(bc)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="flex flex-col gap-6">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle>Label Preview</CardTitle>
+                  <CardDescription>
+                    {selectedSize
+                      ? `${selectedSize.w_mm}×${selectedSize.h_mm} mm (${selectedSize.w_px}×${selectedSize.h_px} px)`
+                      : "Loading registry..."}
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={printBorder ? "default" : "outline"}
+                    onClick={() => setPrintBorder((v) => !v)}
+                    title="Toggle printing the calibration border onto the label"
+                  >
+                    Border: {printBorder ? "ON" : "OFF"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setRotation(
+                        (r) => (((r + 90) % 360) as 0 | 90 | 180 | 270)
+                      )
+                    }
+                    title="Rotate label text 90°"
+                  >
+                    <RotateCw className="mr-1.5 size-3.5" />
+                    {rotation}°
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="flex min-h-48 items-center justify-center rounded-md bg-muted/40 p-4">
+                <div className="relative inline-flex">
+                  <canvas
+                    ref={canvasRef}
+                    className="max-h-96 max-w-full border border-border bg-white shadow-sm"
+                  />
+                  {selectedSize?.shape === "round2" && (
+                    <div className="pointer-events-none absolute inset-0">
+                      <div className="absolute top-[25%] left-1/2 aspect-square w-[92%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-sky-500/80" />
+                      <div className="absolute top-[75%] left-1/2 aspect-square w-[92%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-sky-500/80" />
+                      <span className="absolute top-1 right-1 rounded bg-sky-500/80 px-1 text-[9px] font-semibold text-white">
+                        A
+                      </span>
+                      <span className="absolute right-1 bottom-1 rounded bg-sky-500/80 px-1 text-[9px] font-semibold text-white">
+                        B
+                      </span>
+                    </div>
+                  )}
+                  {isCableSplit && (
+                    <div className="pointer-events-none absolute inset-0 flex flex-col">
+                      <div className="flex flex-1 items-start justify-end p-1">
+                        <div className="h-full w-full rounded-sm border border-dashed border-sky-500/80" />
+                        <span className="absolute top-1 right-1 rounded bg-sky-500/80 px-1 text-[9px] font-semibold text-white">
+                          A 37mm
+                        </span>
+                      </div>
+                      <div className="border-t-2 border-dashed border-sky-500/80" />
+                      <div className="flex flex-1 items-end justify-end p-1">
+                        <div className="h-full w-full rounded-sm border border-dashed border-sky-500/80" />
+                        <span className="absolute right-1 bottom-1 rounded bg-sky-500/80 px-1 text-[9px] font-semibold text-white">
+                          B 37mm
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  {!isDualZone && (
+                    <div className="pointer-events-none absolute inset-1.5 rounded-sm border border-dashed border-sky-500/80" />
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+                <div className="flex items-center gap-2">
+                  <Terminal className="size-4 text-muted-foreground" />
+                  <CardTitle className="text-base">Driver Log</CardTitle>
+                  <InfoTip text="Enable Debug to inspect raw BLE hex packets exchanged with the printer." />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={debugMode ? "default" : "outline"}
+                    onClick={() => setDebugMode((v) => !v)}
+                  >
+                    Debug: {debugMode ? "ON" : "OFF"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setLogs([])}>
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-hidden rounded-md bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
+                  {logs.length ? (
+                    logs.map((line, idx) => {
+                      const match = line.match(/^(\[[^\]]+\])\s*(.*)$/)
+                      const ts = match ? match[1] : ""
+                      const body = match ? match[2] : line
+                      const lower = body.toLowerCase()
+
+                      let bodyClass = "text-zinc-200"
+                      if (
+                        lower.includes("error") ||
+                        lower.startsWith("err:") ||
+                        lower.includes("failed")
+                      ) {
+                        bodyClass = "text-red-400"
+                      } else if (lower.startsWith("warn:")) {
+                        bodyClass = "text-amber-400"
+                      } else if (
+                        lower.includes("complete") ||
+                        lower.includes("connected") ||
+                        lower.includes("printed") ||
+                        lower.includes("matched") ||
+                        lower.includes("saved rfid")
+                      ) {
+                        bodyClass = "text-emerald-400"
+                      } else if (
+                        body.includes("[niimbot]") ||
+                        body.startsWith("RFID")
+                      ) {
+                        bodyClass = "text-sky-400"
+                      }
+
+                      return (
+                        <div
+                          key={idx}
+                          className="whitespace-pre-wrap break-words py-0.5"
+                        >
+                          {ts && (
+                            <span className="mr-2 text-zinc-500">{ts}</span>
+                          )}
+                          <span className={bodyClass}>{body}</span>
+                        </div>
+                      )
+                    })
+                  ) : (
+                    <span className="text-zinc-500">No logs yet.</span>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         </div>
       </div>
-    </div>
+    </main>
   )
 }

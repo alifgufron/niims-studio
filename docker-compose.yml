@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    container_name: niimbot-v2-app
+    restart: unless-stopped
+
+  https-proxy:
+    build: ./nginx
+    container_name: niimbot-v2-https
+    ports:
+      - "8444:443"
+    depends_on:
+      - app
+    restart: unless-stopped
