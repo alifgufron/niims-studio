@@ -1,0 +1,7 @@
+services:
+  app:
+    build: .
+    container_name: niims-studio-https
+    ports:
+      - "8444:443"
+    restart: unless-stopped
