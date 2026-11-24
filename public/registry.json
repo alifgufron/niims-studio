@@ -171,10 +171,10 @@
       "dpi": 203
     },
     "T12_5x74_d110m": {
-      "_note": "D110_M / N1 12.5×74+35 mm cable flag @ 203 dpi (37mm Side A + 37mm Side B + 35mm tail). RFID barcodes: 6972842743787 (White), 6972842743794 (Blue), 6972842743800 (Green), 6972842743817 (Red), 6972842743824 (Yellow), 12102104 (N1 Yellow).",
+      "_note": "D110_M / N1 12.5×74+35 mm cable flag @ 203 dpi (37mm Side A + 37mm Side B + 35mm tail). RFID barcodes: 6972842743787 (White), 6972842743794 (Blue), 6972842743800 (Green), 6972842743817 (Red), 6972842743824 (Yellow), 12102104 (N1 Yellow), 08062205 (N1 White).",
       "label": "12.5 × 74+35 mm Cable 37+37mm (D110_M / N1)",
       "code": "T12.5*74+35-60",
-      "rfid_barcodes": ["6972842743787", "6972842743794", "6972842743800", "6972842743817", "6972842743824", "12102104"],
+      "rfid_barcodes": ["6972842743787", "6972842743794", "6972842743800", "6972842743817", "6972842743824", "12102104", "08062205"],
       "w_mm": 12.5,
       "h_mm": 74,
       "w_px": 96,
@@ -357,6 +357,20 @@
       "margin": 6,
       "offset_y_px": -1,
       "dpi": 203
+    },
+    "PT14x30_n1": {
+      "_note": "N1 14×30 mm Transparent @ 203 dpi (96 px printhead, 240 px feed). Uses LabelType.Transparent (5). RFID barcode 032824183 (PT14*30-190).",
+      "label": "14 × 30 mm Transparent (N1)",
+      "code": "PT14*30-190",
+      "rfid_barcodes": ["032824183"],
+      "w_mm": 14,
+      "h_mm": 30,
+      "w_px": 96,
+      "h_px": 240,
+      "margin": 6,
+      "label_type": 5,
+      "offset_y_px": -1,
+      "dpi": 203
     }
   },
   "rfid_colors": {
@@ -370,8 +384,10 @@
     "07162115": { "name": "White", "dot": "#e5e7eb", "tint": "transparent" },
     "11222206": { "name": "White", "dot": "#e5e7eb", "tint": "transparent" },
     "04232207": { "name": "White", "dot": "#e5e7eb", "tint": "transparent" },
+    "08062205": { "name": "White", "dot": "#e5e7eb", "tint": "transparent" },
     "07162116": { "name": "Transparent", "dot": "#bae6fd", "tint": "rgba(186, 230, 253, 0.20)" },
-    "061924264": { "name": "Transparent", "dot": "#bae6fd", "tint": "rgba(186, 230, 253, 0.20)" }
+    "061924264": { "name": "Transparent", "dot": "#bae6fd", "tint": "rgba(186, 230, 253, 0.20)" },
+    "032824183": { "name": "Transparent", "dot": "#bae6fd", "tint": "rgba(186, 230, 253, 0.20)" }
   },
   "default_model": "b1pro",
   "default_size": "T50x30"
