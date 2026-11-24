@@ -445,7 +445,9 @@
         // modes, not measurements: pagesPerJob 1 because its sibling D110 prints only the
         // first page of a multi-page job. Not in INVERTED_LID_MODELS: lidClosed=true was read
         // with the lid shut.
-        2320: { label: "Niimbot D110_M", task: "v4", dpi: 203, paced: true, bundle: false, pagesPerJob: 1, batteryScale: "enum" },  // dpi/task from upstream, NOT printed here; "enum" is the upstream default, not verified
+        // D110_M, model id 2320 (0x0910), task v4: supports native multi-copy in one job
+        // (D110MV4PrintTask sends PrintStart 9b + SetPageSize 13b with quantity).
+        2320: { label: "Niimbot D110_M", task: "v4", dpi: 203, paced: true, bundle: false, batteryScale: "enum" },
         // B2 Pro, model id 6912 (0x1B00), advertised name e.g. "B2 Pro-I304050285",
         // protocol 5. Printed end to end on hardware 2026-08-14.
         // `task: "v4"` is MEASURED: SetDensity (0x21→0x31), SetLabelType (0x23→0x33),
@@ -493,8 +495,9 @@
         // threw. This is per-MODEL: it says nothing about any other b1-task model that has
         // not been run the same way.
         3586: { label: "Niimbot N1", task: "b1", dpi: 203, paced: true, bundle: false, pagesPerJob: 1, batteryScale: "enum" },  // "enum" is the upstream default; not verified on this model
-        // D101, model id 2560, 203 dpi, 192 px (24 mm) printhead, task b1 per niimbluelib
-        2560: { label: "Niimbot D101", task: "b1", dpi: 203, paced: false, bundle: false, batteryScale: "enum" },
+        // D101, model id 2560, 203 dpi, 192 px (24 mm) printhead, task b1 per niimbluelib;
+        // pagesPerJob: 1 so copies > 1 runs as separate jobs (D-series printers only print page 1 per job).
+        2560: { label: "Niimbot D101", task: "b1", dpi: 203, paced: false, bundle: false, pagesPerJob: 1, batteryScale: "enum" },
       };
       let printerInfo = null;   // { modelId, protocolVersion, label, task, dpi } after connect
 

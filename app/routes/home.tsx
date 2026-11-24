@@ -460,30 +460,7 @@ export default function Home() {
     if (!canvas || !selectedSize) return
 
     let cancelled = false
-    void renderLabelToCanvas(canvas, {
-      w_px: selectedSize.w_px,
-      h_px: selectedSize.h_px,
-      h_mm: selectedSize.h_mm,
-      text: labelText,
-      sideBText,
-      cableMode,
-      isCableSplit,
-      isRoundSplit,
-      rotation,
-      printBorder,
-      bold,
-      italic,
-      underline,
-      textAlign,
-      fontSize,
-      lineSpacing,
-      fontFamily,
-      contentMode,
-      codeValue,
-      timeStampText: includeTime ? timeText || formatNowTimestamp() : undefined,
-      iconSvgs: iconImgsRef.current,
-    }).catch(() => {
-      const renderPromise = freeMode
+    const renderPromise = freeMode
         ? renderFreeElementsToCanvas(canvas, elements, {
           w_px: selectedSize.w_px,
           h_px: selectedSize.h_px,
@@ -1458,106 +1435,60 @@ export default function Home() {
                     </div>
                   )}
 
-                  <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label className="text-xs font-medium">Content Mode</Label>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={includeTime ? "default" : "outline"}
-                        className="h-7 px-2 text-xs"
-                        onClick={() => setIncludeTime((v) => !v)}
-                      >
-                        <Clock className="mr-1 size-3" />
-                        Time: {includeTime ? "ON" : "OFF"}
-                      </Button>
+                  {!freeMode ? (
+                    <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="text-xs font-medium">Content Mode</Label>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={includeTime ? "default" : "outline"}
+                          className="h-7 px-2 text-xs"
+                          onClick={() => setIncludeTime((v) => !v)}
+                        >
+                          <Clock className="mr-1 size-3" />
+                          Time: {includeTime ? "ON" : "OFF"}
+                        </Button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ["text", "Text", Type],
+                            ["qr-text", "QR + Text", QrCode],
+                            ["barcode-text", "Barcode + Text", Barcode],
+                            ["qr", "QR Only", QrCode],
+                            ["barcode", "Barcode Only", Barcode],
+                          ] as const
+                        ).map(([mode, lbl, Icon]) => (
+                          <Button
+                            key={mode}
+                            type="button"
+                            size="sm"
+                            variant={contentMode === mode ? "default" : "outline"}
+                            className="h-7 px-2.5 text-xs"
+                            onClick={() => setContentMode(mode)}
+                          >
+                            <Icon className="mr-1 size-3" />
+                            {lbl}
+                          </Button>
+                        ))}
+                      </div>
+                      {contentMode !== "text" && (
+                        <div className="grid gap-1 pt-1">
+                          <Label htmlFor="code-value" className="text-xs">
+                            QR / Barcode Value (blank = first line of text)
+                          </Label>
+                          <Input
+                            id="code-value"
+                            value={codeValue}
+                            onChange={(e) => setCodeValue(e.target.value)}
+                            placeholder="e.g. https://example.com or PORT-01"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      )}
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          ["text", "Text", Type],
-                          ["qr-text", "QR + Text", QrCode],
-                          ["barcode-text", "Barcode + Text", Barcode],
-                          ["qr", "QR Only", QrCode],
-                          ["barcode", "Barcode Only", Barcode],
-                        ] as const
-                      ).map(([mode, lbl, Icon]) => (
-                        {!freeMode ? (
-                          <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <Label className="text-xs font-medium">Content Mode</Label>
-                              <Button
-                                key={mode}
-                                type="button"
-                                size="sm"
-                                variant={contentMode === mode ? "default" : "outline"}
-                                className="h-7 px-2.5 text-xs"
-                                onClick={() => setContentMode(mode)}
-                                variant={includeTime ? "default" : "outline"}
-                                className="h-7 px-2 text-xs"
-                                onClick={() => setIncludeTime((v) => !v)}
-                              >
-                                <Icon className="mr-1 size-3" />
-                                {lbl}
-                                <Clock className="mr-1 size-3" />
-                                Time: {includeTime ? "ON" : "OFF"}
-                              </Button>
-                    ))}
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {(
-                                [
-                                  ["text", "Text", Type],
-                                  ["qr-text", "QR + Text", QrCode],
-                                  ["barcode-text", "Barcode + Text", Barcode],
-                                  ["qr", "QR Only", QrCode],
-                                  ["barcode", "Barcode Only", Barcode],
-                                ] as const
-                              ).map(([mode, lbl, Icon]) => (
-                                <Button
-                                  key={mode}
-                                  type="button"
-                                  size="sm"
-                                  variant={contentMode === mode ? "default" : "outline"}
-                                  className="h-7 px-2.5 text-xs"
-                                  onClick={() => setContentMode(mode)}
-                                >
-                                  <Icon className="mr-1 size-3" />
-                                  {lbl}
-                                </Button>
-                              ))}
-                            </div>
-                            {contentMode !== "text" && (
-                              <div className="grid gap-1 pt-1">
-                                <Label htmlFor="code-value" className="text-xs">
-                                  QR / Barcode Value (blank = first line of text)
-                                </Label>
-                                <Input
-                                  id="code-value"
-                                  value={codeValue}
-                                  onChange={(e) => setCodeValue(e.target.value)}
-                                  placeholder="e.g. https://example.com or PORT-01"
-                                  className="h-8 text-xs"
-                                />
-                              </div>
-                            )}
-                          </div>
-                  { contentMode !== "text" && (
-                          <div className="grid gap-1 pt-1">
-                            <Label htmlFor="code-value" className="text-xs">
-                              QR / Barcode Value (blank = first line of text)
-                            </Label>
-                            <Input
-                              id="code-value"
-                              value={codeValue}
-                              onChange={(e) => setCodeValue(e.target.value)}
-                              placeholder="e.g. https://example.com or PORT-01"
-                              className="h-8 text-xs"
-                            />
-                          </div>
-                        )}
-                    </div>
-                    ) : (
+                  ) : (
                     <div className="rounded-md border border-sky-500/30 bg-sky-500/5 px-3 py-2 text-xs text-muted-foreground">
                       <span className="font-medium text-foreground">
                         Free Drag Mode
@@ -1566,232 +1497,210 @@ export default function Home() {
                       <strong>Label Preview</strong>, or add blocks in{" "}
                       <strong>Label Content</strong>.
                     </div>
-                )}
+                  )}
 
-                    {contentMode !== "qr" && contentMode !== "barcode" && (
-                      {((freeMode && selectedElement?.kind === "text") ||
-                        (!freeMode &&
-                          contentMode !== "qr" &&
-                          contentMode !== "barcode")) && (
-                        <div className="grid gap-2.5 rounded-md border bg-muted/30 p-3">
-                          <Label className="text-xs font-medium">Text Style</Label>
-                          <Label className="text-xs font-medium">
-                            Text Style
-                            {freeMode && selectedElement
-                              ? ` (${elements.findIndex((e) => e.id === selectedElement.id) + 1})`
-                              : ""}
-                          </Label>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={bold ? "default" : "outline"}
-                              variant={
-                                (freeMode && selectedElement
-                                  ? selectedElement.bold
-                                  : bold)
-                                  ? "default"
-                                  : "outline"
-                              }
-                              className="h-7 w-7 p-0"
-                              onClick={() => setBold((v) => !v)}
-                              onClick={() =>
-                                freeMode && selectedElement
-                                  ? updateSelectedEl({ bold: !selectedElement.bold })
-                                  : setBold((v) => !v)
-                              }
-                              title="Bold"
-                            >
-                              <Bold className="size-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={italic ? "default" : "outline"}
-                              variant={
-                                (freeMode && selectedElement
-                                  ? selectedElement.italic
-                                  : italic)
-                                  ? "default"
-                                  : "outline"
-                              }
-                              className="h-7 w-7 p-0"
-                              onClick={() => setItalic((v) => !v)}
-                              onClick={() =>
-                                freeMode && selectedElement
-                                  ? updateSelectedEl({
-                                    italic: !selectedElement.italic,
-                                  })
-                                  : setItalic((v) => !v)
-                              }
-                              title="Italic"
-                            >
-                              <Italic className="size-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={underline ? "default" : "outline"}
-                              variant={
-                                (freeMode && selectedElement
-                                  ? selectedElement.underline
-                                  : underline)
-                                  ? "default"
-                                  : "outline"
-                              }
-                              className="h-7 w-7 p-0"
-                              onClick={() => setUnderline((v) => !v)}
-                              onClick={() =>
-                                freeMode && selectedElement
-                                  ? updateSelectedEl({
-                                    underline: !selectedElement.underline,
-                                  })
-                                  : setUnderline((v) => !v)
-                              }
-                              title="Underline"
-                            >
-                              <Underline className="size-3.5" />
-                            </Button>
-                            <Separator orientation="vertical" className="mx-1 h-5" />
-                            {(
-                              [
-                                ["left", AlignLeft],
-                                ["center", AlignCenter],
-                                ["right", AlignRight],
-                              ] as const
-                            ).map(([al, Icon]) => (
-                              <Button
-                                key={al}
-                                type="button"
-                                size="sm"
-                                variant={textAlign === al ? "default" : "outline"}
-                                variant={
-                                  (freeMode && selectedElement
-                                    ? selectedElement.textAlign
-                                    : textAlign) === al
-                                    ? "default"
-                                    : "outline"
-                                }
-                                className="h-7 w-7 p-0"
-                                onClick={() => setTextAlign(al)}
-                                onClick={() =>
-                                  freeMode && selectedElement
-                                    ? updateSelectedEl({ textAlign: al })
-                                    : setTextAlign(al)
-                                }
-                                title={`Align ${al}`}
-                              >
-                                <Icon className="size-3.5" />
-                              </Button>
-                            ))}
-                          </div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <div className="grid gap-1">
-                              <Label htmlFor="font-family" className="text-[11px]">
-                                Font
-                              </Label>
-                              <select
-                                id="font-family"
-                                className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-                                value={fontFamily}
-                                onChange={(e) =>
-                                  setFontFamily(e.target.value as FontFamilyKey)
-                          value={
-                                  freeMode && selectedElement
-                                    ? selectedElement.fontFamily
-                                    : fontFamily
-                                }
-                                onChange={(e) => {
-                                  const val = e.target.value as FontFamilyKey
-                                  if (freeMode && selectedElement) {
-                                    updateSelectedEl({ fontFamily: val })
-                                  } else {
-                                    setFontFamily(val)
-                                  }
-                                }}
-                              >
-                                <option value="sans">Inter (Sans)</option>
-                                <option value="oswald">Oswald (Condensed)</option>
-                                <option value="bebas">Bebas Neue (Display)</option>
-                                <option value="mono">JetBrains Mono</option>
-                                <option value="space">Space Grotesk</option>
-                                <option value="serif">Georgia (Serif)</option>
-                                <option value="playfair">Playfair Display</option>
-                                <option value="caveat">Caveat (Script)</option>
-                              </select>
-                            </div>
-                            <div className="grid gap-1">
-                              <Label htmlFor="font-size" className="text-[11px]">
-                                Font Size
-                              </Label>
-                              <select
-                                id="font-size"
-                                className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-                                value={String(fontSize)}
-                                onChange={(e) =>
-                                  setFontSize(
-                                    value = {
-                                      String(
-                                        freeMode && selectedElement
-                                      ? selectedElement.fontSize
-                                      : fontSize
-                                  )}
-                                onChange={(e) => {
-                                  const val =
-                                    e.target.value === "auto"
-                                      ? "auto"
-                                        ? ("auto" as const)
-                                        : Number(e.target.value)
-                            )
+                  {((freeMode && selectedElement?.kind === "text") ||
+                    (!freeMode &&
+                      contentMode !== "qr" &&
+                      contentMode !== "barcode")) && (
+                    <div className="grid gap-2.5 rounded-md border bg-muted/30 p-3">
+                      <Label className="text-xs font-medium">
+                        Text Style
+                        {freeMode && selectedElement
+                          ? ` (${elements.findIndex((e) => e.id === selectedElement.id) + 1})`
+                          : ""}
+                      </Label>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={
+                            (freeMode && selectedElement
+                              ? selectedElement.bold
+                              : bold)
+                              ? "default"
+                              : "outline"
                           }
+                          className="h-7 w-7 p-0"
+                          onClick={() =>
+                            freeMode && selectedElement
+                              ? updateSelectedEl({ bold: !selectedElement.bold })
+                              : setBold((v) => !v)
+                          }
+                          title="Bold"
+                        >
+                          <Bold className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={
+                            (freeMode && selectedElement
+                              ? selectedElement.italic
+                              : italic)
+                              ? "default"
+                              : "outline"
+                          }
+                          className="h-7 w-7 p-0"
+                          onClick={() =>
+                            freeMode && selectedElement
+                              ? updateSelectedEl({
+                                  italic: !selectedElement.italic,
+                                })
+                              : setItalic((v) => !v)
+                          }
+                          title="Italic"
+                        >
+                          <Italic className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={
+                            (freeMode && selectedElement
+                              ? selectedElement.underline
+                              : underline)
+                              ? "default"
+                              : "outline"
+                          }
+                          className="h-7 w-7 p-0"
+                          onClick={() =>
+                            freeMode && selectedElement
+                              ? updateSelectedEl({
+                                  underline: !selectedElement.underline,
+                                })
+                              : setUnderline((v) => !v)
+                          }
+                          title="Underline"
+                        >
+                          <Underline className="size-3.5" />
+                        </Button>
+                        <Separator orientation="vertical" className="mx-1 h-5" />
+                        {(
+                          [
+                            ["left", AlignLeft],
+                            ["center", AlignCenter],
+                            ["right", AlignRight],
+                          ] as const
+                        ).map(([al, Icon]) => (
+                          <Button
+                            key={al}
+                            type="button"
+                            size="sm"
+                            variant={
+                              (freeMode && selectedElement
+                                ? selectedElement.textAlign
+                                : textAlign) === al
+                                ? "default"
+                                : "outline"
+                            }
+                            className="h-7 w-7 p-0"
+                            onClick={() =>
+                              freeMode && selectedElement
+                                ? updateSelectedEl({ textAlign: al })
+                                : setTextAlign(al)
+                            }
+                            title={`Align ${al}`}
+                          >
+                            <Icon className="size-3.5" />
+                          </Button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="grid gap-1">
+                          <Label htmlFor="font-family" className="text-[11px]">
+                            Font
+                          </Label>
+                          <select
+                            id="font-family"
+                            className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                            value={
+                              freeMode && selectedElement
+                                ? selectedElement.fontFamily
+                                : fontFamily
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value as FontFamilyKey
+                              if (freeMode && selectedElement) {
+                                updateSelectedEl({ fontFamily: val })
+                              } else {
+                                setFontFamily(val)
+                              }
+                            }}
+                          >
+                            <option value="sans">Inter (Sans)</option>
+                            <option value="oswald">Oswald (Condensed)</option>
+                            <option value="bebas">Bebas Neue (Display)</option>
+                            <option value="mono">JetBrains Mono</option>
+                            <option value="space">Space Grotesk</option>
+                            <option value="serif">Georgia (Serif)</option>
+                            <option value="playfair">Playfair Display</option>
+                            <option value="caveat">Caveat (Script)</option>
+                          </select>
+                        </div>
+                        <div className="grid gap-1">
+                          <Label htmlFor="font-size" className="text-[11px]">
+                            Font Size
+                          </Label>
+                          <select
+                            id="font-size"
+                            className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                            value={String(
+                              freeMode && selectedElement
+                                ? selectedElement.fontSize
+                                : fontSize
+                            )}
+                            onChange={(e) => {
+                              const val =
+                                e.target.value === "auto"
+                                  ? ("auto" as const)
+                                  : Number(e.target.value)
                               if (freeMode && selectedElement) {
                                 updateSelectedEl({ fontSize: val })
                               } else {
                                 setFontSize(val)
                               }
-                          }}
-                        >
-                              <option value="auto">Auto</option>
-                              {[10, 12, 14, 16, 18, 20, 24, 28, 32, 36].map((s) => (
-                                <option key={s} value={s}>
-                                  {s} px
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="grid gap-1">
-                            <Label htmlFor="line-spacing" className="text-[11px]">
-                              Spacing
-                            </Label>
-                            <select
-                              id="line-spacing"
-                              className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-                              value={String(lineSpacing)}
-                              onChange={(e) => setLineSpacing(Number(e.target.value))}
-                              value={String(
-                                freeMode && selectedElement
-                                  ? selectedElement.lineSpacing
-                                  : lineSpacing
-                              )}
-                              onChange={(e) => {
-                                const val = Number(e.target.value)
-                                if (freeMode && selectedElement) {
-                                  updateSelectedEl({ lineSpacing: val })
-                                } else {
-                                  setLineSpacing(val)
-                                }
-                              }}
-                            >
-                              {[1.0, 1.1, 1.2, 1.35, 1.5, 1.8].map((sp) => (
-                                <option key={sp} value={sp}>
-                                  {sp}×
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                            }}
+                          >
+                            <option value="auto">Auto</option>
+                            {[10, 12, 14, 16, 18, 20, 24, 28, 32, 36].map((s) => (
+                              <option key={s} value={s}>
+                                {s} px
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                  </div>
-                )}
+                        <div className="grid gap-1">
+                          <Label htmlFor="line-spacing" className="text-[11px]">
+                            Spacing
+                          </Label>
+                          <select
+                            id="line-spacing"
+                            className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                            value={String(
+                              freeMode && selectedElement
+                                ? selectedElement.lineSpacing
+                                : lineSpacing
+                            )}
+                            onChange={(e) => {
+                              const val = Number(e.target.value)
+                              if (freeMode && selectedElement) {
+                                updateSelectedEl({ lineSpacing: val })
+                              } else {
+                                setLineSpacing(val)
+                              }
+                            }}
+                          >
+                            {[1.0, 1.1, 1.2, 1.35, 1.5, 1.8].map((sp) => (
+                              <option key={sp} value={sp}>
+                                {sp}×
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>
@@ -1868,29 +1777,7 @@ export default function Home() {
                   </div>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3">
-                  <div className="grid gap-2">
-                    <Label htmlFor="label-text">
-                      {isRoundSplit
-                        ? "Circle A Text"
-                        : isCableSplit
-                          ? "Side A Text (37mm)"
-                          : "Label Text"}
-                    </Label>
-                    <Textarea
-                      ref={labelTextareaRef}
-                      id="label-text"
-                      rows={3}
-                      value={labelText}
-                      onChange={(e) => setLabelText(e.target.value)}
-                      placeholder="Enter label text..."
-                    />
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                      <span className="mr-1 text-[11px] text-muted-foreground">
-                        Symbols:
-                      </span>
-                      {["★", "♥", "✔", "✖", "⚠", "⚡", "☎", "✉", "☺", "▲", "●", "➜"].map(
-                        (sym) => (
-                          { freeMode && elements.length > 0 && (
+                  {freeMode && elements.length > 0 && (
                             <div className="grid gap-2 rounded-md border bg-muted/30 p-2.5">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="flex items-center gap-1 text-xs font-medium">
@@ -2059,20 +1946,16 @@ export default function Home() {
                                 title={`Insert ${sym}`}
                               >
                                 {sym}
-                              </Button>
-                            )
-                            )}
-                      ))}
-                          </div>
-                        </div>
-                </div>
-                )}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
-                    {contentMode !== "qr" && contentMode !== "barcode" && (
-                      {((freeMode && selectedElement?.kind === "text") ||
-                        (!freeMode &&
-                          contentMode !== "qr" &&
-                          contentMode !== "barcode")) && (
+                  {((freeMode && selectedElement?.kind === "text") ||
+                    (!freeMode &&
+                      contentMode !== "qr" &&
+                      contentMode !== "barcode")) && (
                         <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
                           <div className="flex items-center justify-between gap-2">
                             <Label className="text-xs font-medium">
@@ -2273,9 +2156,8 @@ export default function Home() {
                   </div>
                 </CardHeader>
                 <CardContent className="flex min-h-48 items-center justify-center rounded-md bg-muted/40 p-4">
-                  <div className="relative inline-flex">
-                    <div
-                      className="relative inline-flex select-none"
+                  <div
+                    className="relative inline-flex select-none"
                       onPointerMove={(e) => {
                         const drag = dragRef.current
                         const canvas = canvasRef.current
