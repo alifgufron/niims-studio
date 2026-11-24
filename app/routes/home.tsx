@@ -620,7 +620,12 @@ export default function Home() {
       if (!cancelled) {
         // Ignore transient render errors during fast typing
       }
-    }, [
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
       batchMode,
       batchText,
       safeBatchIdx,
@@ -648,34 +653,6 @@ export default function Home() {
       timeText,
       iconsReady,
     ])
-
-    return () => {
-      cancelled = true
-    }
-  }, [
-    freeMode,
-    elements,
-    selectedSize,
-    labelText,
-    sideBText,
-    cableMode,
-    rotation,
-    isCableSplit,
-    isRoundSplit,
-    printBorder,
-    bold,
-    italic,
-    underline,
-    textAlign,
-    fontSize,
-    lineSpacing,
-    fontFamily,
-    contentMode,
-    codeValue,
-    includeTime,
-    timeText,
-    iconsReady,
-  ])
 
   const applyStatusSnapshot = useCallback(
     (st: { decoded?: { rfid?: RfidTag };[key: string]: unknown }) => {
@@ -1146,7 +1123,6 @@ export default function Home() {
       } finally {
         setBusy(false)
       }
-    }
   }
 
   const savedRollEntries = Object.entries(savedRolls)
@@ -1324,7 +1300,7 @@ export default function Home() {
   return (
     <main className="min-h-screen overflow-x-hidden bg-background text-foreground">
       <header className="sticky top-0 z-30 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
+        <div className="mx-auto flex w-full max-w-[1920px] flex-col gap-2 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 lg:px-6">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 sm:justify-start sm:gap-2">
             <div className="flex items-center gap-2">
               <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -1443,7 +1419,7 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-3 sm:p-6">
+      <div className="mx-auto flex w-full w-full max-w-[1920px] flex-col gap-4 p-3 sm:p-5 lg:p-6">
         {connectedInfo && printerState && printerState.ready === false && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
             <div className="flex items-center gap-2 font-medium">
@@ -1466,8 +1442,8 @@ export default function Home() {
           </div>
         )}
 
-        <div className="grid items-start gap-4 lg:grid-cols-12">
-          <div className="flex min-w-0 flex-col gap-4 lg:col-span-4">
+        <div className="grid items-stretch gap-4 md:grid-cols-12">
+          <div className="flex min-w-0 flex-col gap-4 md:col-span-6 lg:col-span-3">
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">
@@ -1624,6 +1600,210 @@ export default function Home() {
                   </div>
                 )}
 
+              </CardContent>
+            </Card>
+
+            <Card className="flex flex-1 flex-col">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+                  <div>
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Radio className="size-4 text-primary" />
+                      RFID Roll Auto-Detect
+                      <InfoTip text="Niimbot RFID tags store a product barcode, not dimensions. Save each roll once to auto-select its preset whenever you swap rolls." />
+                    </CardTitle>
+                    <CardDescription>
+                      Scan each roll once to auto-select its size &amp; type later.
+                    </CardDescription>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleReadRfid}
+                    disabled={busy}
+                  >
+                    Read RFID
+                  </Button>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3">
+                  {rfidTag?.barCode ? (
+                    <div className="rounded-md border bg-muted/40 p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-semibold">
+                          Barcode: {rfidTag.barCode}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {activeRollColor && (
+                            <Badge variant="outline" className="gap-1.5 text-[11px]">
+                              <span
+                                className="inline-block size-2.5 rounded-full border border-black/20"
+                                style={{ backgroundColor: activeRollColor.dot }}
+                              />
+                              {activeRollColor.name}
+                            </Badge>
+                          )}
+                          <Badge variant="secondary">
+                            {labelTypeName(rfidTag.consumablesType)}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="mt-1 text-muted-foreground">
+                      Serial: {rfidTag.serialNumber ?? "?"} · Used:{" "}
+                      {rfidTag.usedPaper ?? "?"} / {rfidTotalCap ?? "?"}
+                      {rfidRemaining != null && rfidTotalCap ? (
+                        <span className="ml-1.5 font-medium text-foreground">
+                          ({rfidRemaining} left ·{" "}
+                          {Math.round((rfidRemaining / rfidTotalCap) * 100)}%)
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      <Input
+                        value={rollName}
+                        onChange={(e) => setRollName(e.target.value)}
+                        placeholder="Roll label name (e.g. T12*40 White)"
+                        className="h-8 text-xs"
+                      />
+                      <Button size="sm" onClick={handleSaveRoll}>
+                        <Save className="mr-1.5 size-3.5" />
+                        Save
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Connect printer and click <strong>Read RFID</strong> to
+                    detect the fitted roll.
+                  </p>
+                )}
+
+                {savedRollEntries.length > 0 && (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Saved Rolls ({savedRollEntries.length})
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={handleCopyRollsJson}
+                      >
+                        <Copy className="mr-1 size-3" />
+                        Copy JSON
+                      </Button>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      {savedRollEntries.map(([bc, rec]) => (
+                        <div
+                          key={bc}
+                          className="flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono font-medium">{bc}</span>
+                            <span className="mx-1.5 text-muted-foreground">
+                              →
+                            </span>
+                            <span>{rec.name || rec.size}</span>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                            onClick={() => handleForgetRoll(bc)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-4 md:col-span-6 lg:col-span-5">
+            <Card className="flex flex-1 flex-col">
+                <CardHeader className="pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <CardTitle className="text-base">Label Content</CardTitle>
+                      <CardDescription className="text-xs">
+                        {batchMode
+                          ? "1 label per line (use | to split Side A | B or Text 1 | 2)."
+                          : freeMode
+                            ? "Add multiple text/QR/barcode blocks & drag in Preview."
+                            : "Edit text, insert symbols or Lucide icons."}
+                      </CardDescription>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={!freeMode ? "default" : "outline"}
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setFreeMode(false)}
+                      >
+                        Auto
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={freeMode ? "default" : "outline"}
+                        className="h-7 px-2 text-xs"
+                        onClick={() => enterFreeMode()}
+                      >
+                        <Move className="mr-1 size-3" />
+                        Free Drag
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => enterFreeMode("text")}
+                    >
+                      <Plus className="mr-1 size-3" />
+                      Text
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => enterFreeMode("qr")}
+                    >
+                      <Plus className="mr-1 size-3" />
+                      QR
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => enterFreeMode("barcode")}
+                    >
+                      <Plus className="mr-1 size-3" />
+                      Barcode
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={batchMode ? "default" : "outline"}
+                      className="ml-auto h-7 px-2 text-xs"
+                      onClick={() => setBatchMode((v) => !v)}
+                      title="Print multiple labels with different text/QR/barcode in one batch"
+                    >
+                      <Layers className="mr-1 size-3" />
+                      Batch ({batchItems.length})
+                    </Button>
+                  </div>
+                </CardHeader>
+              <CardContent className="flex flex-1 flex-col gap-3">
                 {!freeMode ? (
                   <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
                     <div className="flex items-center justify-between gap-2">
@@ -1890,80 +2070,6 @@ export default function Home() {
                       </div>
                     </div>
                   )}
-              </CardContent>
-            </Card>
-          </div>
-
-            <div className="flex min-w-0 flex-col gap-4 lg:col-span-4">
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <CardTitle className="text-base">Label Content</CardTitle>
-                      <CardDescription className="text-xs">
-                        {batchMode
-                          ? "1 label per line (use | to split Side A | B or Text 1 | 2)."
-                          : freeMode
-                            ? "Add multiple text/QR/barcode blocks & drag in Preview."
-                            : "Edit text, insert symbols or Lucide icons."}
-                      </CardDescription>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={!freeMode ? "default" : "outline"}
-                        className="h-7 px-2 text-xs"
-                        onClick={() => setFreeMode(false)}
-                      >
-                        Auto
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={freeMode ? "default" : "outline"}
-                        className="h-7 px-2 text-xs"
-                        onClick={() => enterFreeMode()}
-                      >
-                        <Move className="mr-1 size-3" />
-                        Free Drag
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={!freeMode ? "default" : "outline"}
-                      className="h-7 px-2 text-xs"
-                      onClick={() => setFreeMode(false)}
-                    >
-                      Auto
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={freeMode ? "default" : "outline"}
-                      className="h-7 px-2 text-xs"
-                      onClick={() => enterFreeMode()}
-                    >
-                      <Move className="mr-1 size-3" />
-                      Free Drag
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={batchMode ? "default" : "outline"}
-                      className="ml-auto h-7 px-2 text-xs"
-                      onClick={() => setBatchMode((v) => !v)}
-                      title="Print multiple labels with different text/QR/barcode in one batch"
-                    >
-                      <Layers className="mr-1 size-3" />
-                      Batch ({batchItems.length})
-                    </Button>
-                  </div>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-3">
                   {batchMode && (
                     <div className="grid gap-2 rounded-md border border-sky-500/30 bg-sky-500/5 p-3">
                       <div className="flex items-center justify-between gap-2">
@@ -2265,397 +2371,9 @@ export default function Home() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-                  <div>
-                    <CardTitle className="flex items-center gap-2 text-base">
-                      <Radio className="size-4 text-primary" />
-                      RFID Roll Auto-Detect
-                      <InfoTip text="Niimbot RFID tags store a product barcode, not dimensions. Save each roll once to auto-select its preset whenever you swap rolls." />
-                    </CardTitle>
-                    <CardDescription>
-                      Scan each roll once to auto-select its size &amp; type later.
-                    </CardDescription>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2 text-xs"
-                    onClick={() => enterFreeMode("text")}
-                  >
-                    <Plus className="mr-1 size-3" />
-                    Text
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2 text-xs"
-                    onClick={() => enterFreeMode("qr")}
-                  >
-                    <Plus className="mr-1 size-3" />
-                    QR
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 px-2 text-xs"
-                    onClick={() => enterFreeMode("barcode")}
-                  >
-                    <Plus className="mr-1 size-3" />
-                    Barcode
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3">
-                {freeMode && elements.length > 0 && (
-                  <div className="grid gap-2 rounded-md border bg-muted/30 p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1 text-xs font-medium">
-                        <Layers className="size-3.5" />
-                        Blocks ({elements.length})
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-6 px-2 text-[11px]"
-                          onClick={centerSelectedEl}
-                          title="Center selected block inside blue border"
-                        >
-                          <Crosshair className="mr-1 size-3" />
-                          Center
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-6 px-2 text-[11px]"
-                          onClick={() =>
-                            selectedElement &&
-                            updateSelectedEl({
-                              rotation: (((selectedElement.rotation + 90) %
-                                360) as 0 | 90 | 180 | 270),
-                            })
-                          }
-                          title="Rotate selected block 90°"
-                        >
-                          <RotateCw className="mr-1 size-3" />
-                          {selectedElement?.rotation ?? 0}°
-                        </Button>
-                        {elements.length > 1 && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0 text-destructive"
-                            onClick={deleteSelectedEl}
-                            title="Delete selected block"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {elements.map((el, idx) => {
-                        const active = selectedElement?.id === el.id
-                        const tag =
-                          el.kind === "qr"
-                            ? "QR"
-                            : el.kind === "barcode"
-                              ? "Barcode"
-                              : `Text ${idx + 1}`
-                        return (
-                          <Button
-                            key={el.id}
-                            type="button"
-                            size="sm"
-                            variant={active ? "default" : "outline"}
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => setSelectedElId(el.id)}
-                          >
-                            {tag}
-                            {isDualZone ? ` (${el.zone})` : ""}
-                          </Button>
-                        )
-                      })}
-                    </div>
-                    {isDualZone && selectedElement && (
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        <span className="text-[11px] text-muted-foreground">
-                          Zone:
-                        </span>
-                        {(["A", "B"] as const).map((z) => (
-                          <Button
-                            key={z}
-                            type="button"
-                            size="sm"
-                            variant={
-                              selectedElement.zone === z ? "default" : "outline"
-                            }
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => updateSelectedEl({ zone: z })}
-                          >
-                            {z}
-                          </Button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {freeMode && selectedElement && selectedElement.kind !== "text" ? (
-                  <div className="grid gap-2">
-                    <Label htmlFor="block-code-value">
-                      {selectedElement.kind === "qr"
-                        ? "QR Code Value"
-                        : "Barcode Value"}
-                    </Label>
-                    <Input
-                      id="block-code-value"
-                      value={selectedElement.codeValue}
-                      onChange={(e) =>
-                        updateSelectedEl({ codeValue: e.target.value })
-                      }
-                      placeholder="e.g. https://example.com or PORT-01"
-                    />
-                  </div>
-                ) : (
-                  <div className="grid gap-2">
-                    <Label htmlFor="label-text">
-                      {freeMode && selectedElement
-                        ? `Block ${elements.findIndex((e) => e.id === selectedElement.id) + 1} Text`
-                        : isRoundSplit
-                          ? "Circle A Text"
-                          : isCableSplit
-                            ? "Side A Text (37mm)"
-                            : "Label Text"}
-                    </Label>
-                    <Textarea
-                      ref={labelTextareaRef}
-                      id="label-text"
-                      rows={3}
-                      value={
-                        freeMode && selectedElement
-                          ? selectedElement.text
-                          : labelText
-                      }
-                      onChange={(e) =>
-                        freeMode && selectedElement
-                          ? updateSelectedEl({ text: e.target.value })
-                          : setLabelText(e.target.value)
-                      }
-                      placeholder="Enter label text..."
-                    />
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                      <span className="mr-1 text-[11px] text-muted-foreground">
-                        Symbols:
-                      </span>
-                      {[
-                        "★",
-                        "♥",
-                        "✔",
-                        "✖",
-                        "⚠",
-                        "⚡",
-                        "☎",
-                        "✉",
-                        "☺",
-                        "▲",
-                        "●",
-                        "➜",
-                      ].map((sym) => (
-                        <Button
-                          key={sym}
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-6 w-6 p-0 text-xs"
-                          onClick={() => insertIntoLabelText(sym)}
-                          title={`Insert ${sym}`}
-                        >
-                          {sym}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {((freeMode && selectedElement?.kind === "text") ||
-                  (!freeMode &&
-                    contentMode !== "qr" &&
-                    contentMode !== "barcode")) && (
-                    <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <Label className="text-xs font-medium">
-                          Lucide Icons ({LABEL_ICONS.length}) — click to insert
-                        </Label>
-                      </div>
-                      <Input
-                        value={iconSearch}
-                        onChange={(e) => setIconSearch(e.target.value)}
-                        placeholder="Search icon (e.g. wifi, plug, box, lock, alert)..."
-                        className="h-7 text-xs"
-                      />
-                      <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto pt-0.5">
-                        {filteredIcons.map(({ id, label, Icon }) => (
-                          <Button
-                            key={id}
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 w-7 p-0"
-                            onClick={() => insertIntoLabelText(`:${id}:`)}
-                            title={`Insert :${id}: (${label})`}
-                          >
-                            <Icon className="size-3.5" />
-                          </Button>
-                        ))}
-                      </div>
-                      <span ref={iconHolderRef} className="hidden" aria-hidden="true">
-                        {LABEL_ICONS.map(({ id, Icon }) => (
-                          <Icon
-                            key={id}
-                            data-icon-id={id}
-                            size={96}
-                            strokeWidth={2.2}
-                            color="#000000"
-                          />
-                        ))}
-                      </span>
-                    </div>
-                  )}
-
-            <div className="order-first flex min-w-0 flex-col gap-4 lg:order-none lg:col-span-4">
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle>Label Preview</CardTitle>
-                      {activeRollColor && (
-                        <Badge variant="outline" className="gap-1.5 text-[11px]">
-                          <span
-                            className="inline-block size-2.5 rounded-full border border-black/20"
-                            style={{ backgroundColor: activeRollColor.dot }}
-                          />
-                          {activeRollColor.name}
-                        </Badge>
-                      </div>
-                      {batchMode && batchItems.length > 0 && (
-                        <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-6 px-1.5 text-xs"
-                            onClick={() =>
-                              setBatchPreviewIdx((i) => Math.max(0, i - 1))
-                            }
-                            disabled={safeBatchIdx <= 0}
-                          >
-                            ‹
-                          </Button>
-                          <span className="text-xs font-medium text-muted-foreground">
-                            {safeBatchIdx + 1}/{batchItems.length}
-                          </span>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-6 px-1.5 text-xs"
-                            onClick={() =>
-                              setBatchPreviewIdx((i) =>
-                                Math.min(batchItems.length - 1, i + 1)
-                              )
-                            }
-                            disabled={safeBatchIdx >= batchItems.length - 1}
-                          >
-                            ›
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-1 text-muted-foreground">
-                      Serial: {rfidTag.serialNumber ?? "?"} · Used:{" "}
-                      {rfidTag.usedPaper ?? "?"} / {rfidTotalCap ?? "?"}
-                      {rfidRemaining != null && rfidTotalCap ? (
-                        <span className="ml-1.5 font-medium text-foreground">
-                          ({rfidRemaining} left ·{" "}
-                          {Math.round((rfidRemaining / rfidTotalCap) * 100)}%)
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="mt-3 flex gap-2">
-                      <Input
-                        value={rollName}
-                        onChange={(e) => setRollName(e.target.value)}
-                        placeholder="Roll label name (e.g. T12*40 White)"
-                        className="h-8 text-xs"
-                      />
-                      <Button size="sm" onClick={handleSaveRoll}>
-                        <Save className="mr-1.5 size-3.5" />
-                        Save
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Connect printer and click <strong>Read RFID</strong> to
-                    detect the fitted roll.
-                  </p>
-                )}
-
-                {savedRollEntries.length > 0 && (
-                  <div className="flex flex-col gap-2 pt-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Saved Rolls ({savedRollEntries.length})
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs"
-                        onClick={handleCopyRollsJson}
-                      >
-                        <Copy className="mr-1 size-3" />
-                        Copy JSON
-                      </Button>
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      {savedRollEntries.map(([bc, rec]) => (
-                        <div
-                          key={bc}
-                          className="flex items-center justify-between rounded-md border px-2.5 py-1.5 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <span className="font-mono font-medium">{bc}</span>
-                            <span className="mx-1.5 text-muted-foreground">
-                              →
-                            </span>
-                            <span>{rec.name || rec.size}</span>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
-                            onClick={() => handleForgetRoll(bc)}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
           </div>
 
-          <div className="order-first flex min-w-0 flex-col gap-4 lg:order-none lg:col-span-4">
+          <div className="order-first flex min-w-0 flex-col gap-4 md:col-span-12 lg:order-none lg:col-span-4">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
@@ -2911,7 +2629,7 @@ export default function Home() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card className="flex flex-1 flex-col">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
                 <div className="flex items-center gap-2">
                   <Terminal className="size-4 text-muted-foreground" />
@@ -2931,8 +2649,8 @@ export default function Home() {
                   </Button>
                 </div>
               </CardHeader>
-              <CardContent>
-                <div className="max-h-44 overflow-x-hidden overflow-y-auto rounded-md bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
+              <CardContent className="flex flex-1 flex-col">
+                <div className="min-h-44 flex-1 overflow-x-hidden overflow-y-auto rounded-md bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
                   {logs.length ? (
                     logs.map((line, idx) => {
                       const match = line.match(/^(\[[^\]]+\])\s*(.*)$/)
