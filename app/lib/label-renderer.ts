@@ -508,3 +508,215 @@ export async function renderLabelToCanvas(
 
   ditherColoredRegions(ctx, w_px, h_px)
 }
+
+export interface SafeBox {
+  id: "main" | "A" | "B"
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface LabelElement {
+  id: string
+  kind: "text" | "qr" | "barcode"
+  zone: "main" | "A" | "B"
+  x: number
+  y: number
+  w: number
+  h: number
+  rotation: 0 | 90 | 180 | 270
+  text: string
+  fontFamily: FontFamilyKey
+  fontSize: number | "auto"
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  textAlign: TextAlignMode
+  lineSpacing: number
+  codeValue: string
+  showBarcodeText?: boolean
+}
+
+export function getSafeBoxes(opts: {
+  w_px: number
+  h_px: number
+  h_mm: number
+  isCableSplit: boolean
+  isRoundSplit: boolean
+}): SafeBox[] {
+  const { w_px, h_px, h_mm, isCableSplit, isRoundSplit } = opts
+  if (isRoundSplit) {
+    const gapPx = Math.round((h_px / h_mm) * 1)
+    const r = Math.floor(Math.min(w_px, h_px / 2 - gapPx) / 2) - 2
+    const boxSize = Math.max(16, Math.floor(r * Math.SQRT2) - 6)
+    const cx = w_px / 2
+    const cy1 = Math.round(h_px * 0.25)
+    const cy2 = Math.round(h_px * 0.75)
+    return [
+      { id: "A", x: Math.round(cx - boxSize / 2), y: Math.round(cy1 - boxSize / 2), w: boxSize, h: boxSize },
+      { id: "B", x: Math.round(cx - boxSize / 2), y: Math.round(cy2 - boxSize / 2), w: boxSize, h: boxSize },
+    ]
+  }
+  if (isCableSplit) {
+    const halfH = Math.floor(h_px / 2)
+    const safeX = Math.max(4, Math.round(w_px * 0.042))
+    const safeY = Math.max(8, Math.round(halfH * 0.027))
+    const boxW = Math.max(16, w_px - safeX * 2)
+    const boxHA = Math.max(16, halfH - safeY * 2)
+    const boxHB = Math.max(16, h_px - halfH - safeY * 2)
+    return [
+      { id: "A", x: safeX, y: safeY, w: boxW, h: boxHA },
+      { id: "B", x: safeX, y: halfH + safeY, w: boxW, h: boxHB },
+    ]
+  }
+  const pad = Math.max(4, Math.round(Math.min(w_px, h_px) * 0.05))
+  return [
+    {
+      id: "main",
+      x: pad,
+      y: pad,
+      w: Math.max(16, w_px - pad * 2),
+      h: Math.max(16, h_px - pad * 2),
+    },
+  ]
+}
+
+export function clampElementToSafeBox(
+  el: LabelElement,
+  safeBoxes: SafeBox[]
+): LabelElement {
+  const box = safeBoxes.find((b) => b.id === el.zone) ?? safeBoxes[0]
+  if (!box) return el
+  const w = Math.max(16, Math.min(Math.round(el.w), box.w))
+  const h = Math.max(16, Math.min(Math.round(el.h), box.h))
+  const x = Math.max(box.x, Math.min(Math.round(el.x), box.x + box.w - w))
+  const y = Math.max(box.y, Math.min(Math.round(el.y), box.y + box.h - h))
+  return { ...el, zone: box.id, x, y, w, h }
+}
+
+export async function renderFreeElementsToCanvas(
+  canvas: HTMLCanvasElement,
+  elements: LabelElement[],
+  opts: {
+    w_px: number
+    h_px: number
+    h_mm: number
+    isCableSplit: boolean
+    isRoundSplit: boolean
+    printBorder: boolean
+    iconSvgs?: Record<string, HTMLImageElement>
+  }
+) {
+  const families = Array.from(new Set(elements.map((e) => e.fontFamily)))
+  if (typeof document !== "undefined" && document.fonts) {
+    await Promise.all(
+      families.map((f) =>
+        document.fonts.load(`16px ${FONT_MAP[f]}`).catch(() => {})
+      )
+    )
+  }
+
+  const { w_px, h_px } = opts
+  canvas.width = w_px
+  canvas.height = h_px
+
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+
+  ctx.fillStyle = "#ffffff"
+  ctx.fillRect(0, 0, w_px, h_px)
+
+  const safeBoxes = getSafeBoxes(opts)
+
+  if (opts.printBorder) {
+    ctx.strokeStyle = "#000000"
+    ctx.lineWidth = Math.max(2, Math.round(Math.min(w_px, h_px) * 0.015))
+    if (opts.isRoundSplit) {
+      const gapPx = Math.round((h_px / opts.h_mm) * 1)
+      const r = Math.floor(Math.min(w_px, h_px / 2 - gapPx) / 2) - 2
+      const cx = w_px / 2
+      ctx.beginPath()
+      ctx.arc(cx, Math.round(h_px * 0.25), r, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(cx, Math.round(h_px * 0.75), r, 0, Math.PI * 2)
+      ctx.stroke()
+    } else {
+      for (const box of safeBoxes) {
+        ctx.strokeRect(box.x, box.y, box.w, box.h)
+      }
+    }
+  }
+
+  for (const rawEl of elements) {
+    const el = clampElementToSafeBox(rawEl, safeBoxes)
+    const renderOpts: LabelRenderOptions = {
+      w_px,
+      h_px,
+      h_mm: opts.h_mm,
+      text: el.text,
+      sideBText: "",
+      cableMode: "same",
+      isCableSplit: opts.isCableSplit,
+      isRoundSplit: opts.isRoundSplit,
+      rotation: el.rotation,
+      printBorder: false,
+      bold: el.bold,
+      italic: el.italic,
+      underline: el.underline,
+      textAlign: el.textAlign,
+      fontSize: el.fontSize,
+      lineSpacing: el.lineSpacing,
+      fontFamily: el.fontFamily,
+      contentMode:
+        el.kind === "qr" ? "qr" : el.kind === "barcode" ? "barcode" : "text",
+      codeValue: el.codeValue,
+      iconSvgs: opts.iconSvgs,
+    }
+
+    if (el.kind === "barcode" && !el.showBarcodeText) {
+      const normDeg = ((el.rotation % 360) + 360) % 360
+      const isSideways = normDeg === 90 || normDeg === 270
+      const localW = Math.max(16, isSideways ? el.h : el.w)
+      const localH = Math.max(16, isSideways ? el.w : el.h)
+      const payload = (el.codeValue || "NIIMBOT").trim()
+      ctx.save()
+      ctx.translate(el.x + el.w / 2, el.y + el.h / 2)
+      ctx.rotate((el.rotation * Math.PI) / 180)
+      try {
+        const barCanvas = document.createElement("canvas")
+        JsBarcode(barCanvas, payload, {
+          format: "CODE128",
+          displayValue: false,
+          margin: 2,
+          width: 1.5,
+          height: Math.max(16, localH - 4),
+          background: "#ffffff",
+          lineColor: "#000000",
+        })
+        const scale = Math.min(localW / barCanvas.width, localH / barCanvas.height)
+        const drawW = barCanvas.width * scale
+        const drawH = barCanvas.height * scale
+        ctx.drawImage(barCanvas, -drawW / 2, -drawH / 2, drawW, drawH)
+      } catch {
+        drawStyledText(ctx, ["Invalid barcode"], 0, 0, localW, localH, renderOpts)
+      }
+      ctx.restore()
+    } else {
+      await renderRegion(
+        ctx,
+        el.kind === "text" ? el.text : "",
+        el.x,
+        el.y,
+        el.w,
+        el.h,
+        2,
+        el.rotation,
+        renderOpts
+      )
+    }
+  }
+
+  ditherColoredRegions(ctx, w_px, h_px)
+}
