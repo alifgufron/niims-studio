@@ -1125,147 +1125,157 @@ export default function Home() {
           </div>
         )}
 
-        <div className="grid items-stretch gap-4 md:grid-cols-12">
-          <div className="flex min-w-0 flex-col gap-4 md:col-span-6 lg:col-span-3">
-            <PrinterSetupCard
-              registry={registry}
-              modelKey={modelKey}
-              sizeKey={sizeKey}
-              labelType={labelType}
-              offsetY={offsetY}
-              density={density}
-              copies={copies}
-              busy={busy}
-              isDualZone={isDualZone}
-              isRoundSplit={isRoundSplit}
-              cableMode={cableMode}
-              onModelChange={setModelKey}
-              onSizeChange={handleSizeChange}
-              onLabelTypeChange={setLabelType}
-              onOffsetYChange={setOffsetY}
-              onDensityChange={setDensity}
-              onCopiesChange={setCopies}
-              onCableModeChange={setCableMode}
-            />
-            <RfidPanel
-              rfidTag={rfidTag}
-              activeRollColor={activeRollColor}
-              rfidTotalCap={rfidTotalCap}
-              rfidRemaining={rfidRemaining}
-              rollName={rollName}
-              savedRolls={savedRolls}
-              busy={busy}
-              onRollNameChange={setRollName}
-              onReadRfid={handleReadRfid}
-              onSaveRoll={handleSaveRoll}
-              onForgetRoll={handleForgetRoll}
-              onCopyRollsJson={handleCopyRollsJson}
-            />
+        <div className="grid items-stretch gap-4 lg:grid-cols-12">
+          <div className="contents lg:col-span-3 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+            <div className="order-3 min-w-0 lg:order-none">
+              <PrinterSetupCard
+                registry={registry}
+                modelKey={modelKey}
+                sizeKey={sizeKey}
+                labelType={labelType}
+                offsetY={offsetY}
+                density={density}
+                copies={copies}
+                busy={busy}
+                isDualZone={isDualZone}
+                isRoundSplit={isRoundSplit}
+                cableMode={cableMode}
+                onModelChange={setModelKey}
+                onSizeChange={handleSizeChange}
+                onLabelTypeChange={setLabelType}
+                onOffsetYChange={setOffsetY}
+                onDensityChange={setDensity}
+                onCopiesChange={setCopies}
+                onCableModeChange={setCableMode}
+              />
+            </div>
+            <div className="order-4 flex min-w-0 flex-1 flex-col lg:order-none">
+              <RfidPanel
+                rfidTag={rfidTag}
+                activeRollColor={activeRollColor}
+                rfidTotalCap={rfidTotalCap}
+                rfidRemaining={rfidRemaining}
+                rollName={rollName}
+                savedRolls={savedRolls}
+                busy={busy}
+                onRollNameChange={setRollName}
+                onReadRfid={handleReadRfid}
+                onSaveRoll={handleSaveRoll}
+                onForgetRoll={handleForgetRoll}
+                onCopyRollsJson={handleCopyRollsJson}
+              />
+            </div>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-4 md:col-span-6 lg:col-span-5">
-            <LabelContentCard
-              freeMode={freeMode}
-              batchMode={batchMode}
-              elements={elements}
-              selectedElement={selectedElement}
-              isDualZone={isDualZone}
-              isRoundSplit={isRoundSplit}
-              isCableSplit={isCableSplit}
-              cableMode={cableMode}
-              contentMode={contentMode}
-              includeTime={includeTime}
-              codeValue={codeValue}
-              bold={bold}
-              italic={italic}
-              underline={underline}
-              textAlign={textAlign}
-              fontFamily={fontFamily}
-              fontSize={fontSize}
-              lineSpacing={lineSpacing}
-              labelText={labelText}
-              sideBText={sideBText}
-              batchText={batchText}
-              batchCount={batchItems.length}
-              seqPrefix={seqPrefix}
-              seqStart={seqStart}
-              seqEnd={seqEnd}
-              iconSearch={iconSearch}
-              statusText={statusText}
-              labelTextareaRef={labelTextareaRef}
-              iconHolderRef={iconHolderRef}
-              onSetFreeMode={setFreeMode}
-              onEnterFreeMode={enterFreeMode}
-              onToggleBatchMode={() => setBatchMode((v) => !v)}
-              onSelectElement={setSelectedElId}
-              onUpdateSelectedEl={updateSelectedEl}
-              onCenterSelectedEl={centerSelectedEl}
-              onDeleteSelectedEl={deleteSelectedEl}
-              onContentModeChange={setContentMode}
-              onToggleTime={() => setIncludeTime((v) => !v)}
-              onCodeValueChange={setCodeValue}
-              onBoldToggle={() => setBold((v) => !v)}
-              onItalicToggle={() => setItalic((v) => !v)}
-              onUnderlineToggle={() => setUnderline((v) => !v)}
-              onTextAlignChange={setTextAlign}
-              onFontFamilyChange={setFontFamily}
-              onFontSizeChange={setFontSize}
-              onLineSpacingChange={setLineSpacing}
-              onLabelTextChange={setLabelText}
-              onSideBTextChange={setSideBText}
-              onInsertToken={insertIntoLabelText}
-              onBatchTextChange={setBatchText}
-              onSeqPrefixChange={setSeqPrefix}
-              onSeqStartChange={setSeqStart}
-              onSeqEndChange={setSeqEnd}
-              onGenerateBatch={() => {
-                const lo = Math.min(seqStart, seqEnd)
-                const hi = Math.max(seqStart, seqEnd)
-                const padLen = String(hi).length >= 2 ? String(hi).length : 2
-                const gen: string[] = []
-                for (let n = lo; n <= hi && gen.length < 100; n++) {
-                  gen.push(`${seqPrefix}${String(n).padStart(padLen, "0")}`)
+          <div className="contents lg:col-span-5 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+            <div className="order-2 flex min-w-0 flex-1 flex-col lg:order-none">
+              <LabelContentCard
+                freeMode={freeMode}
+                batchMode={batchMode}
+                elements={elements}
+                selectedElement={selectedElement}
+                isDualZone={isDualZone}
+                isRoundSplit={isRoundSplit}
+                isCableSplit={isCableSplit}
+                cableMode={cableMode}
+                contentMode={contentMode}
+                includeTime={includeTime}
+                codeValue={codeValue}
+                bold={bold}
+                italic={italic}
+                underline={underline}
+                textAlign={textAlign}
+                fontFamily={fontFamily}
+                fontSize={fontSize}
+                lineSpacing={lineSpacing}
+                labelText={labelText}
+                sideBText={sideBText}
+                batchText={batchText}
+                batchCount={batchItems.length}
+                seqPrefix={seqPrefix}
+                seqStart={seqStart}
+                seqEnd={seqEnd}
+                iconSearch={iconSearch}
+                statusText={statusText}
+                labelTextareaRef={labelTextareaRef}
+                iconHolderRef={iconHolderRef}
+                onSetFreeMode={setFreeMode}
+                onEnterFreeMode={enterFreeMode}
+                onToggleBatchMode={() => setBatchMode((v) => !v)}
+                onSelectElement={setSelectedElId}
+                onUpdateSelectedEl={updateSelectedEl}
+                onCenterSelectedEl={centerSelectedEl}
+                onDeleteSelectedEl={deleteSelectedEl}
+                onContentModeChange={setContentMode}
+                onToggleTime={() => setIncludeTime((v) => !v)}
+                onCodeValueChange={setCodeValue}
+                onBoldToggle={() => setBold((v) => !v)}
+                onItalicToggle={() => setItalic((v) => !v)}
+                onUnderlineToggle={() => setUnderline((v) => !v)}
+                onTextAlignChange={setTextAlign}
+                onFontFamilyChange={setFontFamily}
+                onFontSizeChange={setFontSize}
+                onLineSpacingChange={setLineSpacing}
+                onLabelTextChange={setLabelText}
+                onSideBTextChange={setSideBText}
+                onInsertToken={insertIntoLabelText}
+                onBatchTextChange={setBatchText}
+                onSeqPrefixChange={setSeqPrefix}
+                onSeqStartChange={setSeqStart}
+                onSeqEndChange={setSeqEnd}
+                onGenerateBatch={() => {
+                  const lo = Math.min(seqStart, seqEnd)
+                  const hi = Math.max(seqStart, seqEnd)
+                  const padLen = String(hi).length >= 2 ? String(hi).length : 2
+                  const gen: string[] = []
+                  for (let n = lo; n <= hi && gen.length < 100; n++) {
+                    gen.push(`${seqPrefix}${String(n).padStart(padLen, "0")}`)
+                  }
+                  setBatchText(gen.join("\n"))
+                  setBatchPreviewIdx(0)
+                }}
+                onIconSearchChange={setIconSearch}
+              />
+            </div>
+          </div>
+
+          <div className="contents lg:col-span-4 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+            <div className="order-1 min-w-0 lg:order-none">
+              <LabelPreviewCard
+                selectedSize={selectedSize}
+                activeRollColor={activeRollColor}
+                batchMode={batchMode}
+                batchCount={batchItems.length}
+                safeBatchIdx={safeBatchIdx}
+                printBorder={printBorder}
+                rotation={rotation}
+                freeMode={freeMode}
+                isRoundSplit={isRoundSplit}
+                isCableSplit={isCableSplit}
+                isDualZone={isDualZone}
+                safeBoxes={safeBoxes}
+                elements={elements}
+                selectedElement={selectedElement}
+                canvasRef={canvasRef}
+                onToggleBorder={() => setPrintBorder((v) => !v)}
+                onRotate={() =>
+                  setRotation(
+                    (r) => (((r + 90) % 360) as 0 | 90 | 180 | 270)
+                  )
                 }
-                setBatchText(gen.join("\n"))
-                setBatchPreviewIdx(0)
-              }}
-              onIconSearchChange={setIconSearch}
-            />
-          </div>
-
-          <div className="order-first flex min-w-0 flex-col gap-4 md:col-span-12 lg:order-none lg:col-span-4">
-            <LabelPreviewCard
-              selectedSize={selectedSize}
-              activeRollColor={activeRollColor}
-              batchMode={batchMode}
-              batchCount={batchItems.length}
-              safeBatchIdx={safeBatchIdx}
-              printBorder={printBorder}
-              rotation={rotation}
-              freeMode={freeMode}
-              isRoundSplit={isRoundSplit}
-              isCableSplit={isCableSplit}
-              isDualZone={isDualZone}
-              safeBoxes={safeBoxes}
-              elements={elements}
-              selectedElement={selectedElement}
-              canvasRef={canvasRef}
-              onToggleBorder={() => setPrintBorder((v) => !v)}
-              onRotate={() =>
-                setRotation(
-                  (r) => (((r + 90) % 360) as 0 | 90 | 180 | 270)
-                )
-              }
-              onBatchIdxChange={setBatchPreviewIdx}
-              onSelectElement={setSelectedElId}
-              onUpdateElements={setElements}
-            />
-            <DriverLogCard
-              logs={logs}
-              debugMode={debugMode}
-              onToggleDebug={() => setDebugMode((v) => !v)}
-              onClearLogs={() => setLogs([])}
-            />
+                onBatchIdxChange={setBatchPreviewIdx}
+                onSelectElement={setSelectedElId}
+                onUpdateElements={setElements}
+              />
+            </div>
+            <div className="order-5 flex min-w-0 flex-1 flex-col lg:order-none">
+              <DriverLogCard
+                logs={logs}
+                debugMode={debugMode}
+                onToggleDebug={() => setDebugMode((v) => !v)}
+                onClearLogs={() => setLogs([])}
+              />
+            </div>
           </div>
         </div>
       </div>

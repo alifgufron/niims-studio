@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import { RotateCw } from "lucide-react"
 
 import {
@@ -66,6 +66,41 @@ export function LabelPreviewCard({
     cx: false,
     cy: false,
   })
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const [containerWidth, setContainerWidth] = useState(360)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    const update = () => {
+      if (el.clientWidth > 0) setContainerWidth(el.clientWidth)
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const isPortraitRoll = Boolean(
+    selectedSize && selectedSize.h_px > selectedSize.w_px
+  )
+  const stageSizes = (() => {
+    if (!selectedSize) return null
+    const availW = Math.max(200, containerWidth - 32)
+    const maxH = 300
+    const dispW = isPortraitRoll ? selectedSize.h_px : selectedSize.w_px
+    const dispH = isPortraitRoll ? selectedSize.w_px : selectedSize.h_px
+    const scale = Math.min(availW / dispW, maxH / dispH)
+    const outerW = Math.max(80, Math.round(dispW * scale))
+    const outerH = Math.max(48, Math.round(dispH * scale))
+    return {
+      outerW,
+      outerH,
+      innerW: isPortraitRoll ? outerH : outerW,
+      innerH: isPortraitRoll ? outerW : outerH,
+    }
+  })()
+
   const dragRef = useRef<{
     id: string
     mode: "move" | "resize"
@@ -77,6 +112,7 @@ export function LabelPreviewCard({
     origH: number
     scaleX: number
     scaleY: number
+    rotatedLandscape: boolean
   } | null>(null)
 
   return (
@@ -151,15 +187,42 @@ export function LabelPreviewCard({
         </div>
       </CardHeader>
 
-      <CardContent className="flex min-h-48 items-center justify-center rounded-md bg-muted/40 p-4">
+      <CardContent
+        ref={containerRef}
+        className="flex min-h-36 items-center justify-center rounded-md bg-muted/40 p-4"
+      >
+        <div
+          className="relative flex items-center justify-center"
+          style={
+            stageSizes
+              ? { width: stageSizes.outerW, height: stageSizes.outerH }
+              : undefined
+          }
+        >
         <div
           className="relative inline-flex select-none"
+          style={
+            stageSizes
+              ? {
+                  width: stageSizes.innerW,
+                  height: stageSizes.innerH,
+                  transform: isPortraitRoll ? "rotate(-90deg)" : undefined,
+                  flexShrink: 0,
+                }
+              : undefined
+          }
           onPointerMove={(e) => {
             const drag = dragRef.current
             const canvas = canvasRef.current
             if (!drag || !canvas || !selectedSize) return
-            const dx = (e.clientX - drag.startX) * drag.scaleX
-            const dy = (e.clientY - drag.startY) * drag.scaleY
+            const rawDx = e.clientX - drag.startX
+            const rawDy = e.clientY - drag.startY
+            const dx = drag.rotatedLandscape
+              ? -rawDy * drag.scaleX
+              : rawDx * drag.scaleX
+            const dy = drag.rotatedLandscape
+              ? rawDx * drag.scaleY
+              : rawDy * drag.scaleY
             const cur = elements.find((el) => el.id === drag.id)
             if (!cur) return
             const box = safeBoxes.find((b) => b.id === cur.zone) ?? safeBoxes[0]
@@ -213,7 +276,7 @@ export function LabelPreviewCard({
         >
           <canvas
             ref={canvasRef}
-            className="max-h-80 max-w-full border border-border bg-white shadow-sm sm:max-h-96 xl:max-h-[480px]"
+            className="h-full w-full border border-border bg-white shadow-sm"
           />
           {activeRollColor && activeRollColor.tint !== "transparent" && (
             <div
@@ -278,8 +341,13 @@ export function LabelPreviewCard({
                         origY: el.y,
                         origW: el.w,
                         origH: el.h,
-                        scaleX: selectedSize.w_px / rect.width,
-                        scaleY: selectedSize.h_px / rect.height,
+                        scaleX:
+                          selectedSize.w_px /
+                          (isPortraitRoll ? rect.height : rect.width),
+                        scaleY:
+                          selectedSize.h_px /
+                          (isPortraitRoll ? rect.width : rect.height),
+                        rotatedLandscape: isPortraitRoll,
                       }
                     }}
                   >
@@ -313,8 +381,13 @@ export function LabelPreviewCard({
                               origY: el.y,
                               origW: el.w,
                               origH: el.h,
-                              scaleX: selectedSize.w_px / rect.width,
-                              scaleY: selectedSize.h_px / rect.height,
+                              scaleX:
+                                selectedSize.w_px /
+                                (isPortraitRoll ? rect.height : rect.width),
+                              scaleY:
+                                selectedSize.h_px /
+                                (isPortraitRoll ? rect.width : rect.height),
+                              rotatedLandscape: isPortraitRoll,
                             }
                           }}
                         />
@@ -357,6 +430,7 @@ export function LabelPreviewCard({
           {!isDualZone && !freeMode && (
             <div className="pointer-events-none absolute inset-1.5 rounded-sm border border-dashed border-sky-500/80" />
           )}
+        </div>
         </div>
       </CardContent>
     </Card>
