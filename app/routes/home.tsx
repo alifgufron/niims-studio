@@ -819,53 +819,122 @@ export default function Home() {
     rfidTag?.capacity ?? rfidTag?.printLimit ?? rfidTag?.allPaper
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Printer className="size-5" />
-            </div>
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight">
-                Niimbot Web Bluetooth Studio
+    <main className="min-h-screen overflow-x-hidden bg-background text-foreground">
+      <header className="sticky top-0 z-30 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 sm:justify-start sm:gap-2">
+            <div className="flex items-center gap-2">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <Printer className="size-4" />
+              </div>
+              <h1 className="text-sm font-semibold tracking-tight sm:text-lg">
+                Niimbot Studio
               </h1>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {printerState?.batteryText && (
-              <Badge variant="outline" className="gap-1">
-                <Battery className="size-3.5" />
-                {printerState.batteryText}
-              </Badge>
-            )}
-            {bleSupported === false ? (
-              <Badge variant="destructive">Web Bluetooth Unsupported</Badge>
-            ) : (
-              <Badge variant={connectedInfo ? "default" : "secondary"}>
-                {connectedInfo ? connectedInfo : "Not Connected"}
-              </Badge>
-            )}
-          </div>
-        </header>
-
-        {connectedInfo && printerState && (
-          <div
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${printerState.ready
-              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300"
-              }`}
-          >
-            <div className="flex items-center gap-2.5 font-medium">
-              {printerState.ready ? (
-                <CheckCircle2 className="size-5 shrink-0" />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {bleSupported === false ? (
+                <Badge variant="destructive" className="text-[11px]">
+                  No BLE
+                </Badge>
               ) : (
-                <AlertTriangle className="size-5 shrink-0" />
+                <Badge
+                  variant={connectedInfo ? "default" : "secondary"}
+                  className="max-w-[165px] truncate text-[11px] sm:max-w-none"
+                >
+                  {connectedInfo ? connectedInfo : "Not Connected"}
+                </Badge>
               )}
+              {connectedInfo && printerState && (
+                <Badge
+                  variant="outline"
+                  className={`text-[11px] ${
+                    printerState.ready
+                      ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : "border-red-500/50 bg-red-500/10 text-red-700 dark:text-red-300"
+                  }`}
+                >
+                  {printerState.ready ? (
+                    <CheckCircle2 className="mr-1 size-3" />
+                  ) : (
+                    <AlertTriangle className="mr-1 size-3" />
+                  )}
+                  {printerState.ready ? "Ready" : "Not Ready"}
+                </Badge>
+              )}
+              {printerState?.batteryText && (
+                <Badge variant="outline" className="gap-1 text-[11px]">
+                  <Battery className="size-3" />
+                  <span className="sm:hidden">
+                    {printerState.batteryText.split(" ")[0]}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {printerState.batteryText}
+                  </span>
+                </Badge>
+              )}
+            </div>
+          </div>
+
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            {!connectedInfo ? (
+              <Button
+                size="sm"
+                className="flex-1 sm:flex-initial"
+                onClick={handleConnect}
+                disabled={busy || bleSupported === false}
+              >
+                <Bluetooth className="mr-1.5 size-3.5" />
+                Connect
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="flex-1 sm:flex-initial"
+                onClick={handleDisconnect}
+                disabled={busy}
+              >
+                <BluetoothOff className="mr-1.5 size-3.5" />
+                Disconnect
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={handleReadStatus}
+              disabled={busy || !connectedInfo}
+              title="Read Status"
+            >
+              <RefreshCw className="size-3.5 sm:mr-1.5" />
+              <span className="hidden sm:inline">Read Status</span>
+            </Button>
+            <Button
+              size="sm"
+              className="flex-1 sm:flex-initial"
+              onClick={handlePrint}
+              disabled={busy || bleSupported === false || isBlockedByPrinter}
+              title={
+                isBlockedByPrinter
+                  ? "Printer not ready — close lid and check paper"
+                  : undefined
+              }
+            >
+              <Printer className="mr-1.5 size-3.5" />
+              Print
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-3 sm:p-6">
+        {connectedInfo && printerState && !printerState.ready && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
+            <div className="flex items-center gap-2 font-medium">
+              <AlertTriangle className="size-4 shrink-0" />
               <span>
-                {printerState.ready
-                  ? "Printer Ready — Lid closed and paper detected."
-                  : `Printer Not Ready — Printing blocked (${printerState.reasons.join(", ")}). Close the lid, check the paper roll, and click Refresh Status.`}
+                Printer Not Ready — Printing blocked (
+                {printerState.reasons.join(", ")}). Close the lid and check the
+                paper roll.
               </span>
             </div>
             <Button
@@ -880,13 +949,15 @@ export default function Home() {
           </div>
         )}
 
-        <div className="grid gap-6 md:grid-cols-2">
-          <div className="flex flex-col gap-6">
+        <div className="grid items-start gap-4 lg:grid-cols-12">
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-4">
             <Card>
-              <CardHeader>
-                <CardTitle>Printer &amp; Label Setup</CardTitle>
-                <CardDescription>
-                  Choose your printer model, label size, and print settings.
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">
+                  Printer &amp; Label Setup
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Model, roll size, sensor type, and text style.
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
@@ -1211,7 +1282,19 @@ export default function Home() {
                     </div>
                   </div>
                 )}
+              </CardContent>
+            </Card>
+          </div>
 
+          <div className="flex min-w-0 flex-col gap-4 lg:col-span-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Label Content</CardTitle>
+                <CardDescription className="text-xs">
+                  Edit text, insert symbols or Lucide icons.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
                 <div className="grid gap-2">
                   <Label htmlFor="label-text">
                     {isRoundSplit
@@ -1306,49 +1389,6 @@ export default function Home() {
                     />
                   </div>
                 )}
-
-                <Separator />
-
-                <div className="flex flex-wrap gap-2">
-                  {!connectedInfo ? (
-                    <Button
-                      onClick={handleConnect}
-                      disabled={busy || bleSupported === false}
-                    >
-                      <Bluetooth className="mr-2 size-4" />
-                      Connect &amp; Identify
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      onClick={handleDisconnect}
-                      disabled={busy}
-                    >
-                      <BluetoothOff className="mr-2 size-4" />
-                      Disconnect
-                    </Button>
-                  )}
-                  <Button
-                    variant="secondary"
-                    onClick={handleReadStatus}
-                    disabled={busy || !connectedInfo}
-                  >
-                    <RefreshCw className="mr-2 size-4" />
-                    Read Status
-                  </Button>
-                  <Button
-                    onClick={handlePrint}
-                    disabled={busy || bleSupported === false || isBlockedByPrinter}
-                    title={
-                      isBlockedByPrinter
-                        ? "Printer not ready — close lid and check paper"
-                        : undefined
-                    }
-                  >
-                    <Printer className="mr-2 size-4" />
-                    Print Label
-                  </Button>
-                </div>
 
                 <p className="rounded-md bg-muted px-3 py-2 font-mono text-xs text-muted-foreground">
                   {statusText}
@@ -1458,7 +1498,7 @@ export default function Home() {
             </Card>
           </div>
 
-          <div className="flex flex-col gap-6">
+          <div className="order-first flex min-w-0 flex-col gap-4 lg:order-none lg:col-span-4">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
@@ -1556,7 +1596,7 @@ export default function Home() {
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="overflow-x-hidden rounded-md bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
+                <div className="max-h-44 overflow-x-hidden overflow-y-auto rounded-md bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
                   {logs.length ? (
                     logs.map((line, idx) => {
                       const match = line.match(/^(\[[^\]]+\])\s*(.*)$/)
