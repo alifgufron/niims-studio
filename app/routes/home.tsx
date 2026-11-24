@@ -24,6 +24,7 @@ import {
   Trash2,
   Type,
   Underline,
+  Usb,
 } from "lucide-react"
 
 import { LABEL_ICONS } from "~/lib/label-icons"
@@ -102,7 +103,7 @@ interface RfidTag {
 }
 
 interface PrinterReadinessState {
-  ready: boolean
+  ready: boolean | null
   reasons: string[]
   batteryText?: string
 }
@@ -131,7 +132,16 @@ interface NiimbotApi {
   VERSION?: string
   DEBUG?: boolean
   isSupported: () => boolean
+  isSerialSupported?: () => boolean
   identify: (model?: PrinterModel) => Promise<{
+    modelId?: number
+    protocolVersion?: number
+    deviceName?: string
+    label?: string
+    task?: string
+    dpi?: number
+  }>
+  identifySerial?: (model?: PrinterModel) => Promise<{
     modelId?: number
     protocolVersion?: number
     deviceName?: string
@@ -145,7 +155,7 @@ interface NiimbotApi {
     [key: string]: unknown
   }>
   readiness: (st: Record<string, unknown>) => {
-    ready: boolean
+    ready: boolean | null
     reasons: string[]
   }
   battery: (
@@ -246,6 +256,7 @@ export default function Home() {
   const [iconsReady, setIconsReady] = useState(false)
 
   const [bleSupported, setBleSupported] = useState<boolean | null>(null)
+  const [serialSupported, setSerialSupported] = useState(false)
   const [connectedInfo, setConnectedInfo] = useState<string | null>(null)
   const [printerState, setPrinterState] =
     useState<PrinterReadinessState | null>(null)
@@ -286,7 +297,11 @@ export default function Home() {
     const hasBle =
       typeof navigator !== "undefined" &&
       Boolean((navigator as Navigator & { bluetooth?: unknown }).bluetooth)
+    const hasSerial =
+      typeof navigator !== "undefined" &&
+      Boolean((navigator as Navigator & { serial?: unknown }).serial)
     setBleSupported(hasBle)
+    setSerialSupported(hasSerial)
     if (window.NiimbotLabelMemory) {
       memoryRef.current = window.NiimbotLabelMemory.create({
         key: "niimbot-v2:rolls",
@@ -564,11 +579,15 @@ export default function Home() {
           const nextKey = `${state.ready}:${state.reasons.join(",")}`
           if (lastReadyKeyRef.current !== nextKey) {
             lastReadyKeyRef.current = nextKey
-            if (state.ready) {
+            if (state.ready === true) {
               appendLog("Printer status: Ready (lid closed, paper detected).")
-            } else {
+            } else if (state.ready === false) {
               appendLog(
                 `WARN: Printer Not Ready (${state.reasons.join(", ") || "unknown"}).`
+              )
+            } else {
+              appendLog(
+                `Printer status unverified (${state.reasons.join(", ") || "unknown"}).`
               )
             }
           }
@@ -625,22 +644,71 @@ export default function Home() {
     }
   }, [connectedInfo, busy, appendLog, applyStatusSnapshot, registry])
 
+  function applyDetectedModel(
+    info: { modelId?: number | null; label?: string | null; dpi?: number | null } | null | undefined,
+    transportLabel: string
+  ) {
+    const matchedEntry =
+      info?.modelId != null && registry
+        ? Object.entries(registry.models).find(([, m]) => m.id === info.modelId)
+        : undefined
+    const targetModel = matchedEntry?.[1] ?? selectedModel
+    const label = matchedEntry?.[1].label || info?.label || selectedModel?.label || "Printer"
+    setConnectedInfo(
+      transportLabel === "USB"
+        ? `${label} (USB)`
+        : `${label} (ID: ${info?.modelId ?? selectedModel?.id ?? "?"})`
+    )
+
+    if (matchedEntry && registry) {
+      const [matchedKey, matchedModel] = matchedEntry
+      if (matchedKey !== modelKey) {
+        setModelKey(matchedKey)
+        setDensity(matchedModel.density ?? 3)
+        appendLog(`Auto-detected printer: ${matchedModel.label} (${matchedModel.dpi} dpi)`)
+
+        // If current size doesn't match the detected printer's dpi or belongs to a different
+        // model family (e.g. D110_M vs D101), switch to the first compatible size; RFID
+        // auto-detect right after will still override this if a saved roll matches.
+        const curSize = registry.sizes[sizeKey]
+        const wrongDpi = !curSize || curSize.dpi !== matchedModel.dpi
+        const wrongTag =
+          (matchedKey === "d101" && sizeKey.includes("d110m")) ||
+          (matchedKey === "d110m" && sizeKey.includes("d101"))
+        if (wrongDpi || wrongTag) {
+          const fallbackSize = Object.entries(registry.sizes).find(([k, s]) => {
+            if (s.dpi !== matchedModel.dpi) return false
+            if (matchedKey === "d101") return k.includes("d101")
+            if (matchedKey === "d110m") return k.includes("d110m")
+            return true
+          })
+          if (fallbackSize) {
+            handleSizeChange(fallbackSize[0])
+          }
+        }
+      }
+    }
+    return targetModel?.label || label
+  }
+
   async function handleConnect() {
     if (!window.Niimbot || !selectedModel) return
     setBusy(true)
     setStatusText("Connecting to printer via Web Bluetooth...")
     try {
-      const info = await window.Niimbot.identify(selectedModel)
-      const label = info?.label || selectedModel.label
-      setConnectedInfo(`${label} (ID: ${info?.modelId ?? selectedModel.id})`)
+      const allPrefixes = registry
+        ? Array.from(
+            new Set(
+              Object.values(registry.models).flatMap((m) => m.name_prefixes || [])
+            )
+          )
+        : selectedModel.name_prefixes || []
+      const info = await window.Niimbot.identify({
+        ...selectedModel,
+        name_prefixes: allPrefixes,
+      })
       appendLog(`Connected: ${JSON.stringify(info)}`)
-
-      if (info?.modelId != null && registry) {
-        const matchedEntry = Object.entries(registry.models).find(
-          ([, m]) => m.id === info.modelId
-        )
-        if (matchedEntry) setModelKey(matchedEntry[0])
-      }
+      const label = applyDetectedModel(info, "BLE")
 
       setStatusText(`Connected to ${label}. Reading status & RFID...`)
       await readRfidAndStatus()
@@ -648,6 +716,26 @@ export default function Home() {
       const msg = err instanceof Error ? err.message : String(err)
       setStatusText(`Connection failed: ${msg}`)
       appendLog(`Connect error: ${msg}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleConnectSerial() {
+    if (!window.Niimbot?.identifySerial || !selectedModel) return
+    setBusy(true)
+    setStatusText("Connecting to printer via USB Serial...")
+    try {
+      const info = await window.Niimbot.identifySerial(selectedModel)
+      appendLog(`Connected (USB Serial): ${JSON.stringify(info)}`)
+      const label = applyDetectedModel(info, "USB")
+
+      setStatusText(`Connected to ${label} via USB. Reading status & RFID...`)
+      await readRfidAndStatus()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatusText(`USB connection failed: ${msg}`)
+      appendLog(`USB connect error: ${msg}`)
     } finally {
       setBusy(false)
     }
@@ -680,7 +768,7 @@ export default function Home() {
         setRfidTag(st.decoded.rfid)
       }
       setStatusText(
-        `Status: ${state?.ready ? "Ready" : `NOT READY (${state?.reasons.join(", ")})`} | Battery: ${state?.batteryText ?? "unknown"}`
+        `Status: ${state?.ready === true ? "Ready" : state?.ready === false ? `NOT READY (${state.reasons.join(", ")})` : "Connected (status unverified)"} | Battery: ${state?.batteryText ?? "unknown"}`
       )
       appendLog(
         `Status: ${JSON.stringify({
@@ -759,7 +847,7 @@ export default function Home() {
         setStatusText("Checking printer readiness before printing...")
         const st = await window.Niimbot.getStatus({ rfidTimeoutMs: 1200 })
         const state = applyStatusSnapshot(st)
-        if (state && !state.ready) {
+        if (state && state.ready === false) {
           const reasonMsg = state.reasons.join(", ") || "printer not ready"
           setStatusText(`Print blocked — Printer NOT READY: ${reasonMsg}`)
           appendLog(`WARN: Print blocked (${reasonMsg})`)
@@ -814,7 +902,9 @@ export default function Home() {
       el.setSelectionRange(pos, pos)
     })
   }
-  const isBlockedByPrinter = Boolean(connectedInfo && printerState && !printerState.ready)
+  const isBlockedByPrinter = Boolean(
+    connectedInfo && printerState && printerState.ready === false
+  )
   const rfidTotalCap =
     rfidTag?.capacity ?? rfidTag?.printLimit ?? rfidTag?.allPaper
 
@@ -844,7 +934,7 @@ export default function Home() {
                   {connectedInfo ? connectedInfo : "Not Connected"}
                 </Badge>
               )}
-              {connectedInfo && printerState && (
+              {connectedInfo && printerState && printerState.ready !== null && (
                 <Badge
                   variant="outline"
                   className={`text-[11px] ${
@@ -877,15 +967,30 @@ export default function Home() {
 
           <div className="flex w-full items-center gap-2 sm:w-auto">
             {!connectedInfo ? (
-              <Button
-                size="sm"
-                className="flex-1 sm:flex-initial"
-                onClick={handleConnect}
-                disabled={busy || bleSupported === false}
-              >
-                <Bluetooth className="mr-1.5 size-3.5" />
-                Connect
-              </Button>
+              <>
+                <Button
+                  size="sm"
+                  className="flex-1 sm:flex-initial"
+                  onClick={handleConnect}
+                  disabled={busy || bleSupported === false}
+                >
+                  <Bluetooth className="mr-1.5 size-3.5" />
+                  BLE
+                </Button>
+                {serialSupported && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 sm:flex-initial"
+                    onClick={handleConnectSerial}
+                    disabled={busy}
+                    title="Connect via USB Cable (Web Serial)"
+                  >
+                    <Usb className="mr-1.5 size-3.5" />
+                    USB
+                  </Button>
+                )}
+              </>
             ) : (
               <Button
                 size="sm"
@@ -927,7 +1032,7 @@ export default function Home() {
       </header>
 
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-3 sm:p-6">
-        {connectedInfo && printerState && !printerState.ready && (
+        {connectedInfo && printerState && printerState.ready === false && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-2.5 text-sm text-red-700 dark:text-red-300">
             <div className="flex items-center gap-2 font-medium">
               <AlertTriangle className="size-4 shrink-0" />

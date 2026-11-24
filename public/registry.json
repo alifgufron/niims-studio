@@ -94,9 +94,32 @@
       "label_type": 1,
       "speed": 1,
       "name_prefixes": ["N1"]
+    },
+    "d101": {
+      "_note": "Niimbot D101 — model id 2560, 203 dpi, 192 px (24 mm) printhead, task b1, density 1-3 (default 2) per niimbluelib.",
+      "label": "Niimbot D101",
+      "id": 2560,
+      "dpi": 203,
+      "protocol": "v4",
+      "task": "b1",
+      "density": 2,
+      "label_type": 1,
+      "speed": 1,
+      "name_prefixes": ["D101"]
     }
   },
   "sizes": {
+    "T24x40_d101": {
+      "_note": "D101 24×40 mm @ 203 dpi (192 px printhead).",
+      "label": "24 × 40 mm (D101)",
+      "w_mm": 24,
+      "h_mm": 40,
+      "w_px": 192,
+      "h_px": 320,
+      "margin": 8,
+      "label_type": 1,
+      "dpi": 203
+    },
     "T15x50_d110m": {
       "_note": "D110_M 15×50 mm @ 203 dpi. h_px = 400 is arithmetic (50 mm × 8). Round-corner white roll, fed standing (short side across the head). w_px is the PRINTHEAD (96, upstream claim, NOT measured), not the label. No code (unknown). No offset_y_px: paper registration NOT measured on this model — do NOT copy T15x50's -2, offsets are per model. Never printed.",
       "label": "15 × 50 mm round corner (D110_M)",

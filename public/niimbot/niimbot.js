@@ -101,6 +101,11 @@
       // Connection reused across prints (one per driver instance — see createInstance).
       let device = null;
       let characteristic = null;
+      let serialPort = null;
+      let serialWriter = null;
+      let serialReader = null;
+      let serialLoopActive = false;
+      function isSerialConnected() { return !!(serialPort && serialWriter && serialReader); }
       // Waiters registered by sendWait()/getPrintStatus(), in registration order. Each
       // entry is { cmd, resolve } — `cmd === null` means "any opcode" (the handshake's
       // PrinterInfo reads use that, since the response code varies by sub-command). A
@@ -263,6 +268,11 @@
         }
       }
       async function writeRaw(bytes) {
+        if (serialWriter) {
+          await serialWriter.write(bytes);
+          await sleep(PACE_MS);
+          return;
+        }
         const mode = effectiveWriteMode();
         if (mode === "acked") { await characteristic.writeValueWithResponse(bytes); return; }
         // writeValueWithoutResponse pode estourar o buffer BLE em rajada — retry curto.
@@ -478,6 +488,8 @@
         // threw. This is per-MODEL: it says nothing about any other b1-task model that has
         // not been run the same way.
         3586: { label: "Niimbot N1", task: "b1", dpi: 203, paced: true, bundle: false, pagesPerJob: 1, batteryScale: "enum" },  // "enum" is the upstream default; not verified on this model
+        // D101, model id 2560, 203 dpi, 192 px (24 mm) printhead, task b1 per niimbluelib
+        2560: { label: "Niimbot D101", task: "b1", dpi: 203, paced: false, bundle: false, batteryScale: "enum" },
       };
       let printerInfo = null;   // { modelId, protocolVersion, label, task, dpi } after connect
 
@@ -519,6 +531,7 @@
       }
 
       async function connect(model) {
+        if (isSerialConnected()) return;
         if (characteristic && device && device.gatt.connected) return;
         logMsg(`Niimbot ${VERSION} — connecting (task=${(model && model.task) || "?"})`);
         // `!navigator.bluetooth` has two different causes and they need different advice.
@@ -599,9 +612,118 @@
         if (task === "b1") await b1Handshake();
       }
 
-      // Drop the BLE connection so a different printer can be paired/identified. Clears
+      function startSerialReadLoop() {
+        serialLoopActive = true;
+        let buf = new Uint8Array(0);
+        (async () => {
+          while (serialLoopActive && serialReader) {
+            try {
+              const res = await serialReader.read();
+              if (res.done || !res.value) break;
+              const chunk = res.value;
+              const next = new Uint8Array(buf.length + chunk.length);
+              next.set(buf);
+              next.set(chunk, buf.length);
+              buf = next;
+
+              while (buf.length >= 7) {
+                if (buf[0] !== 0x55 || buf[1] !== 0x55) {
+                  const idx = buf.indexOf(0x55, 1);
+                  buf = idx >= 0 ? buf.slice(idx) : new Uint8Array(0);
+                  continue;
+                }
+                const len = buf[3];
+                const totalLen = 7 + len;
+                if (buf.length < totalLen) break;
+                if (buf[5 + len] === 0xaa && buf[6 + len] === 0xaa) {
+                  const pkt = buf.slice(0, totalLen);
+                  buf = buf.slice(totalLen);
+                  onNotify({ target: { value: new DataView(pkt.buffer, pkt.byteOffset, pkt.byteLength) } });
+                } else {
+                  buf = buf.slice(2);
+                }
+              }
+            } catch (e) {
+              break;
+            }
+          }
+        })();
+      }
+
+      async function connectSerial(model) {
+        if (isSerialConnected()) return;
+        await disconnect();
+        logMsg(`Niimbot ${VERSION} — connecting via USB Serial (task=${(model && model.task) || "?"})`);
+        if (typeof navigator === "undefined" || !navigator.serial) {
+          if (typeof isSecureContext !== "undefined" && !isSecureContext) {
+            throw new Error("Web Serial requires HTTPS (or localhost). Open this page over HTTPS.");
+          }
+          throw new Error("Web Serial API not supported in this browser (use Chrome or Edge desktop).");
+        }
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 115200 });
+        if (typeof serialPort.setSignals === "function") {
+          await serialPort.setSignals({ dataTerminalReady: true, requestToSend: true }).catch(() => {});
+        }
+        if (!serialPort.readable || !serialPort.writable) {
+          throw new Error("Serial port is not readable/writable.");
+        }
+        const portInfo = typeof serialPort.getInfo === "function" ? serialPort.getInfo() : {};
+        const vidPid = portInfo.usbVendorId != null
+          ? `vid=0x${portInfo.usbVendorId.toString(16)} pid=0x${(portInfo.usbProductId || 0).toString(16)}`
+          : "vid/pid=n/a";
+        serialWriter = serialPort.writable.getWriter();
+        serialReader = serialPort.readable.getReader();
+        serialPort.addEventListener("disconnect", () => {
+          serialLoopActive = false;
+          serialPort = null; serialWriter = null; serialReader = null;
+          logMsg("USB serial printer disconnected");
+        });
+        startSerialReadLoop();
+
+        await sleep(100);
+        try {
+          const waitCmd = (cmd, ms) => new Promise((resolve) => {
+            let timer = null;
+            const entry = registerWait(cmd, (pkt) => {
+              if (timer) clearTimeout(timer);
+              resolve(pkt);
+            });
+            timer = setTimeout(() => {
+              clearWait(entry);
+              resolve(null);
+            }, ms);
+          });
+          const connPromise = waitCmd(0xc2, 800);
+          await writeRaw(new Uint8Array([0x03, 0x55, 0x55, 0xc1, 0x01, 0x01, 0xc1, 0xaa, 0xaa]));
+          let connAck = await connPromise;
+          if (!connAck) {
+            const connPromise2 = waitCmd(0xc2, 600);
+            await writeRaw(pack(0xc1, [0x01]));
+            connAck = await connPromise2;
+          }
+          await sleep(100);
+          await detectPrinter();
+          const meta = (printerInfo && printerInfo.modelId != null) ? MODEL_IDS[printerInfo.modelId] : null;
+          const task = (meta && meta.task) || (printerInfo && printerInfo.task) || (model && model.task);
+          writeMode = "paced";
+          _bundleAllowed = false;
+          logAlways(`transport=serial baud=115200 pace=${PACE_MS} ${vidPid} connAck=${connAck ? "ok" : "none"} (task=${task || "?"}, model=${(meta && meta.label) || "?"})`);
+          if (task === "b1") await b1Handshake();
+        } catch (err) {
+          await disconnect();
+          throw err;
+        }
+      }
+
+      // Drop the BLE / Serial connection so a different printer can be paired/identified. Clears
       // all connection state (incl. the detected printerInfo); the next print reconnects.
       async function disconnect() {
+        serialLoopActive = false;
+        try { if (serialReader) { await serialReader.cancel(); serialReader.releaseLock(); } } catch (e) { /* ignore */ }
+        try { if (serialWriter) { serialWriter.releaseLock(); } } catch (e) { /* ignore */ }
+        try { if (serialPort) { await serialPort.close(); } } catch (e) { /* ignore */ }
+        serialReader = null; serialWriter = null; serialPort = null;
         try { if (device && device.gatt && device.gatt.connected) device.gatt.disconnect(); }
         catch (e) { /* already gone */ }
         characteristic = null; device = null; pendingQueue = []; lastUnsolicited = null; printerInfo = null;
@@ -814,14 +936,16 @@
         // null means the gattserverdisconnected event fired (the browser saw a drop), and
         // gatt.connected false means the link is down WITHOUT that event having run. A
         // session that ends unexpectedly is diagnosable only if these are told apart.
-        if (!device) {
-          throw new Error("Not connected — no device (disconnect() was called, or connect() never ran). Call Niimbot.connect(model) or Niimbot.identify(model) first.");
-        }
-        if (!characteristic) {
-          throw new Error("Not connected — the link dropped (gattserverdisconnected fired and cleared the characteristic). Reconnect with Niimbot.connect(model).");
-        }
-        if (!(device.gatt && device.gatt.connected)) {
-          throw new Error("Not connected — device.gatt.connected is false while the characteristic is still held, so the link went down without the disconnect event running. Reconnect with Niimbot.connect(model).");
+        if (!isSerialConnected()) {
+          if (!device) {
+            throw new Error("Not connected — no device (disconnect() was called, or connect() never ran). Call Niimbot.connect(model) or Niimbot.identify(model) first.");
+          }
+          if (!characteristic) {
+            throw new Error("Not connected — the link dropped (gattserverdisconnected fired and cleared the characteristic). Reconnect with Niimbot.connect(model).");
+          }
+          if (!(device.gatt && device.gatt.connected)) {
+            throw new Error("Not connected — device.gatt.connected is false while the characteristic is still held, so the link went down without the disconnect event running. Reconnect with Niimbot.connect(model).");
+          }
         }
         const o = opts || {};
         const hbTimeout = o.timeoutMs != null ? o.timeoutMs : 1000;
@@ -1500,9 +1624,12 @@
         // commands that print, feed, write RFID and update firmware, and an unknown opcode
         // may be one of them. Nothing in the driver calls this.
         probe: async (cmd, data, timeoutMs) => {
-          if (!characteristic) throw new Error("Not connected — probe needs an open connection.");
+          if (!characteristic && !isSerialConnected()) throw new Error("Not connected — probe needs an open connection.");
           return await sendWait(cmd, data || [], null, timeoutMs != null ? timeoutMs : 400);
         },
+        isSerialSupported: () => typeof navigator !== "undefined" && !!navigator.serial,
+        connectSerial,
+        identifySerial: async (model) => { await connectSerial(model); return printerInfo; },
         // Connect and identify the printer (model id + protocol) without printing — the
         // app can read the returned info to auto-select the right model/size.
         identify: async (model) => { await connect(model); return printerInfo; },
