@@ -8,7 +8,15 @@ export type ContentMode =
   | "barcode-text"
   | "qr"
   | "barcode"
-export type FontFamilyKey = "sans" | "mono" | "serif"
+export type FontFamilyKey =
+  | "sans"
+  | "oswald"
+  | "bebas"
+  | "mono"
+  | "space"
+  | "serif"
+  | "playfair"
+  | "caveat"
 export type CableMode = "mirror" | "same" | "different"
 
 export interface LabelRenderOptions {
@@ -32,12 +40,84 @@ export interface LabelRenderOptions {
   contentMode: ContentMode
   codeValue: string
   timeStampText?: string
+  iconSvgs?: Record<string, HTMLImageElement>
 }
 
 const FONT_MAP: Record<FontFamilyKey, string> = {
-  sans: "system-ui, -apple-system, sans-serif",
-  mono: "ui-monospace, SFMono-Regular, Menlo, monospace",
-  serif: "Georgia, Cambria, serif",
+  sans: '"Inter Variable", system-ui, -apple-system, sans-serif',
+  oswald: '"Oswald", Arial Narrow, sans-serif',
+  bebas: '"Bebas Neue", Impact, sans-serif',
+  mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, monospace',
+  space: '"Space Grotesk", system-ui, sans-serif',
+  serif: 'Georgia, Cambria, "Times New Roman", serif',
+  playfair: '"Playfair Display", Georgia, serif',
+  caveat: '"Caveat", cursive',
+}
+
+function ditherColoredRegions(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number
+) {
+  const img = ctx.getImageData(0, 0, w, h)
+  const d = img.data
+
+  // Check if any colored pixels (e.g. color emojis) exist on the canvas
+  let hasColor = false
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i]
+    const g = d[i + 1]
+    const b = d[i + 2]
+    if (Math.max(r, g, b) - Math.min(r, g, b) > 18) {
+      hasColor = true
+      break
+    }
+  }
+  if (!hasColor) return
+
+  // Convert to luminance buffer and apply Floyd-Steinberg dithering only where pixels are colored/mid-tone,
+  // preserving pure black text (lum < 24) and pure white background (lum > 245).
+  const lum = new Float32Array(w * h)
+  const isPure = new Uint8Array(w * h)
+  for (let p = 0; p < w * h; p++) {
+    const i = p * 4
+    const r = d[i]
+    const g = d[i + 1]
+    const b = d[i + 2]
+    const l = 0.299 * r + 0.587 * g + 0.114 * b
+    // Boost contrast slightly so yellow/green emojis don't wash out to white
+    const isColored = Math.max(r, g, b) - Math.min(r, g, b) > 18
+    lum[p] = isColored ? Math.max(0, Math.min(255, (l - 128) * 1.35 + 115)) : l
+    if (!isColored && (l < 24 || l > 245)) {
+      isPure[p] = 1
+    }
+  }
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x
+      if (isPure[p]) continue
+      const oldVal = lum[p]
+      const newVal = oldVal < 145 ? 0 : 255
+      const err = oldVal - newVal
+      lum[p] = newVal
+
+      if (x + 1 < w && !isPure[p + 1]) lum[p + 1] += (err * 7) / 16
+      if (y + 1 < h) {
+        if (x > 0 && !isPure[p + w - 1]) lum[p + w - 1] += (err * 3) / 16
+        if (!isPure[p + w]) lum[p + w] += (err * 5) / 16
+        if (x + 1 < w && !isPure[p + w + 1]) lum[p + w + 1] += (err * 1) / 16
+      }
+
+      const i = p * 4
+      d[i] = newVal
+      d[i + 1] = newVal
+      d[i + 2] = newVal
+      d[i + 3] = 255
+    }
+  }
+
+  ctx.putImageData(img, 0, 0)
 }
 
 function wrapLines(
@@ -68,6 +148,40 @@ function wrapLines(
   return out
 }
 
+const ICON_TOKEN_RE = /(:[a-z0-9-]+:)/g
+
+function splitLineTokens(
+  line: string,
+  icons?: Record<string, HTMLImageElement>
+): { type: "text" | "icon"; value: string }[] {
+  if (!icons) return [{ type: "text", value: line }]
+  return line
+    .split(ICON_TOKEN_RE)
+    .filter((p) => p.length > 0)
+    .map((part) => {
+      if (part.startsWith(":") && part.endsWith(":")) {
+        const id = part.slice(1, -1)
+        if (icons[id]) return { type: "icon" as const, value: id }
+      }
+      return { type: "text" as const, value: part }
+    })
+}
+
+function measureTokenLine(
+  ctx: CanvasRenderingContext2D,
+  line: string,
+  fontSize: number,
+  icons?: Record<string, HTMLImageElement>
+): number {
+  const parts = splitLineTokens(line, icons)
+  const iconDim = fontSize * 0.95
+  let total = 0
+  for (const p of parts) {
+    total += p.type === "icon" ? iconDim : ctx.measureText(p.value).width
+  }
+  return total
+}
+
 function drawStyledText(
   ctx: CanvasRenderingContext2D,
   lines: string[],
@@ -93,7 +207,9 @@ function drawStyledText(
   if (opts.fontSize === "auto") {
     while (fontSize > 8) {
       ctx.font = `${style} ${weight} ${fontSize}px ${fontCss}`
-      const widest = Math.max(...lines.map((l) => ctx.measureText(l).width))
+      const widest = Math.max(
+        ...lines.map((l) => measureTokenLine(ctx, l, fontSize, opts.iconSvgs))
+      )
       const totalH = lines.length * fontSize * spacing
       if (widest <= maxW && totalH <= maxH) break
       fontSize -= 2
@@ -105,34 +221,54 @@ function drawStyledText(
 
   ctx.font = `${style} ${weight} ${fontSize}px ${fontCss}`
   ctx.fillStyle = "#000000"
-  ctx.textAlign = opts.textAlign
+  ctx.textAlign = "left"
   ctx.textBaseline = "middle"
 
+  const iconDim = fontSize * 0.95
   const totalH = finalLines.length * fontSize * spacing
   const startY = cy - totalH / 2 + (fontSize * spacing) / 2
-  const anchorX =
-    opts.textAlign === "left"
-      ? cx - maxW / 2
-      : opts.textAlign === "right"
-        ? cx + maxW / 2
-        : cx
 
   finalLines.forEach((line, i) => {
     const lineY = startY + i * fontSize * spacing
-    ctx.fillText(line, anchorX, lineY)
+    const lineW = measureTokenLine(ctx, line, fontSize, opts.iconSvgs)
+    const startX =
+      opts.textAlign === "left"
+        ? cx - maxW / 2
+        : opts.textAlign === "right"
+          ? cx + maxW / 2 - lineW
+          : cx - lineW / 2
+
+    let curX = startX
+    const parts = splitLineTokens(line, opts.iconSvgs)
+    for (const p of parts) {
+      if (p.type === "icon" && opts.iconSvgs?.[p.value]) {
+        ctx.drawImage(
+          opts.iconSvgs[p.value],
+          curX,
+          lineY - iconDim / 2,
+          iconDim,
+          iconDim
+        )
+        curX += iconDim
+      } else {
+        ctx.fillText(p.value, curX, lineY)
+        curX += ctx.measureText(p.value).width
+      }
+    }
 
     if (opts.underline) {
-      const m = ctx.measureText(line)
-      const w = m.width
-      const ulX =
-        opts.textAlign === "left"
-          ? anchorX
-          : opts.textAlign === "right"
-            ? anchorX - w
-            : anchorX - w / 2
       const ulY = lineY + fontSize * 0.45
-      ctx.fillRect(ulX, ulY, w, Math.max(1, Math.round(fontSize * 0.08)))
+      ctx.fillRect(startX, ulY, lineW, Math.max(1, Math.round(fontSize * 0.08)))
     }
+  })
+}
+
+function loadSvgImage(svgMarkup: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = (err) => reject(err)
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`
   })
 }
 
@@ -242,10 +378,34 @@ async function renderRegion(
   ctx.restore()
 }
 
+export async function loadIconSvgMap(
+  svgMarkupMap: Record<string, string>
+): Promise<Record<string, HTMLImageElement>> {
+  const out: Record<string, HTMLImageElement> = {}
+  await Promise.all(
+    Object.entries(svgMarkupMap).map(async ([id, svg]) => {
+      try {
+        out[id] = await loadSvgImage(svg)
+      } catch {
+        // Ignore invalid SVG
+      }
+    })
+  )
+  return out
+}
+
 export async function renderLabelToCanvas(
   canvas: HTMLCanvasElement,
   opts: LabelRenderOptions
 ) {
+  if (typeof document !== "undefined" && document.fonts) {
+    try {
+      await document.fonts.load(`16px ${FONT_MAP[opts.fontFamily]}`)
+    } catch {
+      // Fallback to system font if offline
+    }
+  }
+
   const { w_px, h_px } = opts
   canvas.width = w_px
   canvas.height = h_px
@@ -345,4 +505,6 @@ export async function renderLabelToCanvas(
     }
     await renderRegion(ctx, opts.text, 0, 0, w_px, h_px, pad, opts.rotation, opts)
   }
+
+  ditherColoredRegions(ctx, w_px, h_px)
 }

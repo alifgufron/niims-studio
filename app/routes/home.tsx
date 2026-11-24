@@ -26,7 +26,9 @@ import {
   Underline,
 } from "lucide-react"
 
+import { LABEL_ICONS } from "~/lib/label-icons"
 import {
+  loadIconSvgMap,
   renderLabelToCanvas,
   type CableMode,
   type ContentMode,
@@ -240,6 +242,8 @@ export default function Home() {
   const [fontSize, setFontSize] = useState<number | "auto">("auto")
   const [lineSpacing, setLineSpacing] = useState(1.2)
   const [fontFamily, setFontFamily] = useState<FontFamilyKey>("sans")
+  const [iconSearch, setIconSearch] = useState("")
+  const [iconsReady, setIconsReady] = useState(false)
 
   const [bleSupported, setBleSupported] = useState<boolean | null>(null)
   const [connectedInfo, setConnectedInfo] = useState<string | null>(null)
@@ -259,6 +263,9 @@ export default function Home() {
   )
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const labelTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const iconHolderRef = useRef<HTMLSpanElement | null>(null)
+  const iconImgsRef = useRef<Record<string, HTMLImageElement>>({})
   const memoryRef = useRef<LabelMemoryStore | null>(null)
   const lastRfidBarcodeRef = useRef<string | null>(null)
   const lastReadyKeyRef = useRef<string | null>(null)
@@ -353,6 +360,21 @@ export default function Home() {
   }
 
   useEffect(() => {
+    if (!iconHolderRef.current) return
+    const map: Record<string, string> = {}
+    iconHolderRef.current
+      .querySelectorAll<SVGElement>("svg[data-icon-id]")
+      .forEach((svg) => {
+        const id = svg.getAttribute("data-icon-id")
+        if (id) map[id] = svg.outerHTML
+      })
+    void loadIconSvgMap(map).then((loaded) => {
+      iconImgsRef.current = loaded
+      setIconsReady(true)
+    })
+  }, [])
+
+  useEffect(() => {
     if (!includeTime) {
       setTimeText("")
       return
@@ -390,6 +412,7 @@ export default function Home() {
       contentMode,
       codeValue,
       timeStampText: includeTime ? timeText || formatNowTimestamp() : undefined,
+      iconSvgs: iconImgsRef.current,
     }).catch(() => {
       if (!cancelled) {
         // Ignore transient render errors during fast typing
@@ -419,6 +442,7 @@ export default function Home() {
     codeValue,
     includeTime,
     timeText,
+    iconsReady,
   ])
 
   const applyStatusSnapshot = useCallback(
@@ -767,6 +791,29 @@ export default function Home() {
   }
 
   const savedRollEntries = Object.entries(savedRolls)
+  const filteredIcons = LABEL_ICONS.filter(
+    (i) =>
+      !iconSearch.trim() ||
+      i.label.toLowerCase().includes(iconSearch.toLowerCase()) ||
+      i.id.toLowerCase().includes(iconSearch.toLowerCase())
+  )
+
+  function insertIntoLabelText(token: string) {
+    const el = labelTextareaRef.current
+    if (!el) {
+      setLabelText((prev) => prev + token)
+      return
+    }
+    const start = el.selectionStart ?? labelText.length
+    const end = el.selectionEnd ?? labelText.length
+    const next = labelText.slice(0, start) + token + labelText.slice(end)
+    setLabelText(next)
+    window.requestAnimationFrame(() => {
+      el.focus()
+      const pos = start + token.length
+      el.setSelectionRange(pos, pos)
+    })
+  }
   const isBlockedByPrinter = Boolean(connectedInfo && printerState && !printerState.ready)
   const rfidTotalCap =
     rfidTag?.capacity ?? rfidTag?.printLimit ?? rfidTag?.allPaper
@@ -1110,9 +1157,14 @@ export default function Home() {
                             setFontFamily(e.target.value as FontFamilyKey)
                           }
                         >
-                          <option value="sans">Sans</option>
-                          <option value="mono">Mono</option>
-                          <option value="serif">Serif</option>
+                          <option value="sans">Inter (Sans)</option>
+                          <option value="oswald">Oswald (Condensed)</option>
+                          <option value="bebas">Bebas Neue (Display)</option>
+                          <option value="mono">JetBrains Mono</option>
+                          <option value="space">Space Grotesk</option>
+                          <option value="serif">Georgia (Serif)</option>
+                          <option value="playfair">Playfair Display</option>
+                          <option value="caveat">Caveat (Script)</option>
                         </select>
                       </div>
                       <div className="grid gap-1">
@@ -1169,13 +1221,76 @@ export default function Home() {
                         : "Label Text"}
                   </Label>
                   <Textarea
+                    ref={labelTextareaRef}
                     id="label-text"
                     rows={3}
                     value={labelText}
                     onChange={(e) => setLabelText(e.target.value)}
                     placeholder="Enter label text..."
                   />
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    <span className="mr-1 text-[11px] text-muted-foreground">
+                      Symbols:
+                    </span>
+                    {["★", "♥", "✔", "✖", "⚠", "⚡", "☎", "✉", "☺", "▲", "●", "➜"].map(
+                      (sym) => (
+                        <Button
+                          key={sym}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-6 w-6 p-0 text-xs"
+                          onClick={() => insertIntoLabelText(sym)}
+                          title={`Insert ${sym}`}
+                        >
+                          {sym}
+                        </Button>
+                      )
+                    )}
+                  </div>
                 </div>
+
+                {contentMode !== "qr" && contentMode !== "barcode" && (
+                  <div className="grid gap-2 rounded-md border bg-muted/30 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs font-medium">
+                        Lucide Icons ({LABEL_ICONS.length}) — click to insert
+                      </Label>
+                    </div>
+                    <Input
+                      value={iconSearch}
+                      onChange={(e) => setIconSearch(e.target.value)}
+                      placeholder="Search icon (e.g. wifi, plug, box, lock, alert)..."
+                      className="h-7 text-xs"
+                    />
+                    <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto pt-0.5">
+                      {filteredIcons.map(({ id, label, Icon }) => (
+                        <Button
+                          key={id}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 w-7 p-0"
+                          onClick={() => insertIntoLabelText(`:${id}:`)}
+                          title={`Insert :${id}: (${label})`}
+                        >
+                          <Icon className="size-3.5" />
+                        </Button>
+                      ))}
+                    </div>
+                    <span ref={iconHolderRef} className="hidden" aria-hidden="true">
+                      {LABEL_ICONS.map(({ id, Icon }) => (
+                        <Icon
+                          key={id}
+                          data-icon-id={id}
+                          size={96}
+                          strokeWidth={2.2}
+                          color="#000000"
+                        />
+                      ))}
+                    </span>
+                  </div>
+                )}
 
                 {isDualZone && cableMode === "different" && (
                   <div className="grid gap-2">
