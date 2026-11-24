@@ -630,9 +630,22 @@ export default function Home() {
               }
             }
           }
+        } else if (r && r.tagPresent === false && lastRfidBarcodeRef.current) {
+          setRfidTag(null)
+          lastRfidBarcodeRef.current = null
+          appendLog("RFID: roll removed (no tag detected).")
         }
-      } catch {
-        // Ignore transient BLE poll timeouts while idle
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (/device has been lost|not connected|port.*closed|gatt|disconnected/i.test(msg)) {
+          setConnectedInfo(null)
+          setPrinterState(null)
+          setRfidTag(null)
+          lastReadyKeyRef.current = ""
+          lastRfidBarcodeRef.current = null
+          setStatusText("Printer disconnected (connection lost).")
+          appendLog(`Disconnected: ${msg}`)
+        }
       } finally {
         pollingRef.current = false
       }
@@ -778,6 +791,13 @@ export default function Home() {
       )
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
+      if (/device has been lost|not connected|port.*closed|gatt|disconnected/i.test(msg)) {
+        setConnectedInfo(null)
+        setPrinterState(null)
+        setRfidTag(null)
+        lastReadyKeyRef.current = ""
+        lastRfidBarcodeRef.current = null
+      }
       setStatusText(`Read status failed: ${msg}`)
     } finally {
       setBusy(false)

@@ -269,7 +269,12 @@
       }
       async function writeRaw(bytes) {
         if (serialWriter) {
-          await serialWriter.write(bytes);
+          try {
+            await serialWriter.write(bytes);
+          } catch (err) {
+            await disconnect().catch(() => {});
+            throw err;
+          }
           await sleep(PACE_MS);
           return;
         }
