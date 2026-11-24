@@ -91,9 +91,16 @@ interface LabelSize {
   dpi: number
 }
 
+interface RfidColorMeta {
+  name: string
+  dot: string
+  tint: string
+}
+
 interface Registry {
   models: Record<string, PrinterModel>
   sizes: Record<string, LabelSize>
+  rfid_colors?: Record<string, RfidColorMeta>
   default_model: string
   default_size: string
 }
@@ -1131,6 +1138,14 @@ export default function Home() {
     )
     const rfidTotalCap =
       rfidTag?.capacity ?? rfidTag?.printLimit ?? rfidTag?.allPaper
+    const rfidRemaining =
+      rfidTotalCap != null && rfidTag?.usedPaper != null
+        ? Math.max(0, rfidTotalCap - rfidTag.usedPaper)
+        : null
+    const activeRollColor =
+      rfidTag?.barCode && registry?.rfid_colors
+        ? registry.rfid_colors[rfidTag.barCode] ?? null
+        : null
 
     return (
       <main className="min-h-screen overflow-x-hidden bg-background text-foreground">
@@ -2046,13 +2061,30 @@ export default function Home() {
                         <span className="font-mono font-semibold">
                           Barcode: {rfidTag.barCode}
                         </span>
-                        <Badge variant="secondary">
-                          {labelTypeName(rfidTag.consumablesType)}
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {activeRollColor && (
+                            <Badge variant="outline" className="gap-1.5 text-[11px]">
+                              <span
+                                className="inline-block size-2.5 rounded-full border border-black/20"
+                                style={{ backgroundColor: activeRollColor.dot }}
+                              />
+                              {activeRollColor.name}
+                            </Badge>
+                          )}
+                          <Badge variant="secondary">
+                            {labelTypeName(rfidTag.consumablesType)}
+                          </Badge>
+                        </div>
                       </div>
                       <div className="mt-1 text-muted-foreground">
                         Serial: {rfidTag.serialNumber ?? "?"} · Used:{" "}
                         {rfidTag.usedPaper ?? "?"} / {rfidTotalCap ?? "?"}
+                        {rfidRemaining != null && rfidTotalCap ? (
+                          <span className="ml-1.5 font-medium text-foreground">
+                            ({rfidRemaining} left ·{" "}
+                            {Math.round((rfidRemaining / rfidTotalCap) * 100)}%)
+                          </span>
+                        ) : null}
                       </div>
                       <div className="mt-3 flex gap-2">
                         <Input
@@ -2124,7 +2156,18 @@ export default function Home() {
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0">
                   <div>
-                    <CardTitle>Label Preview</CardTitle>
+                    <div className="flex items-center gap-2">
+                      <CardTitle>Label Preview</CardTitle>
+                      {activeRollColor && (
+                        <Badge variant="outline" className="gap-1.5 text-[11px]">
+                          <span
+                            className="inline-block size-2.5 rounded-full border border-black/20"
+                            style={{ backgroundColor: activeRollColor.dot }}
+                          />
+                          {activeRollColor.name}
+                        </Badge>
+                      )}
+                    </div>
                     <CardDescription>
                       {selectedSize
                         ? `${selectedSize.w_mm}×${selectedSize.h_mm} mm (${selectedSize.w_px}×${selectedSize.h_px} px)`
@@ -2220,6 +2263,12 @@ export default function Home() {
                         ref={canvasRef}
                         className="max-h-96 max-w-full border border-border bg-white shadow-sm"
                       />
+                      {activeRollColor && activeRollColor.tint !== "transparent" && (
+                        <div
+                          className="pointer-events-none absolute inset-0 mix-blend-multiply"
+                          style={{ backgroundColor: activeRollColor.tint }}
+                        />
+                      )}
                       {freeMode && selectedSize && !isRoundSplit && !isCableSplit && (
                         <div className="pointer-events-none absolute inset-0">
                           {safeBoxes.map((box) => (

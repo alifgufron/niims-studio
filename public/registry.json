@@ -171,10 +171,10 @@
       "dpi": 203
     },
     "T12_5x74_d110m": {
-      "_note": "D110_M 12.5×74+35 mm cable flag @ 203 dpi (37mm Side A + 37mm Side B + 35mm tail). RFID barcode 6972842743787.",
+      "_note": "D110_M 12.5×74+35 mm cable flag @ 203 dpi (37mm Side A + 37mm Side B + 35mm tail). RFID barcodes: 6972842743787 (White), 6972842743794 (Blue), 6972842743800 (Green), 6972842743817 (Red), 6972842743824 (Yellow).",
       "label": "12.5 × 74+35 mm Cable 37+37mm (D110_M)",
       "code": "T12.5*74+35-60",
-      "rfid_barcodes": ["6972842743787"],
+      "rfid_barcodes": ["6972842743787", "6972842743794", "6972842743800", "6972842743817", "6972842743824"],
       "w_mm": 12.5,
       "h_mm": 74,
       "w_px": 96,
@@ -357,6 +357,18 @@
       "offset_y_px": -1,
       "dpi": 203
     }
+  },
+  "rfid_colors": {
+    "6972842743824": { "name": "Yellow", "dot": "#FFD749", "tint": "#FFD749" },
+    "6972842743817": { "name": "Red", "dot": "#FA3518", "tint": "#FA3518" },
+    "6972842743800": { "name": "Green", "dot": "#4A943E", "tint": "#4A943E" },
+    "6972842743794": { "name": "Blue", "dot": "#2373F4", "tint": "#2373F4" },
+    "6972842743787": { "name": "White", "dot": "#e5e7eb", "tint": "transparent" },
+    "01222281": { "name": "White", "dot": "#e5e7eb", "tint": "transparent" },
+    "07162115": { "name": "White", "dot": "#e5e7eb", "tint": "transparent" },
+    "11222206": { "name": "White", "dot": "#e5e7eb", "tint": "transparent" },
+    "07162116": { "name": "Transparent", "dot": "#bae6fd", "tint": "rgba(186, 230, 253, 0.20)" },
+    "061924264": { "name": "Transparent", "dot": "#bae6fd", "tint": "rgba(186, 230, 253, 0.20)" }
   },
   "default_model": "b1pro",
   "default_size": "T50x30"
